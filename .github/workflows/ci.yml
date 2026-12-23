@@ -21,4 +21,16 @@ jobs:
           python -m compileall -q builder
           python -m builder.cli --help
 
-
+  studio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-studio.txt pytest httpx pytest-xdist
+      - name: Test
+        run: python -m pytest -q -n 4

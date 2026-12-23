@@ -1,0 +1,11 @@
+fastapi>=0.115,<1
+uvicorn>=0.32,<1
+requests>=2.32,<3
+numpy>=2.0,<3
+pillow>=11,<14
+# Bundles its own ffmpeg binary, so nothing has to be installed by hand.
+imageio-ffmpeg>=0.6,<1
+# Free neural narration that runs on this computer.
+kokoro-onnx>=0.5,<1
+# Only used when the Claude writer is selected.
+anthropic>=2.0,<3

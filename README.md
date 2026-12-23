@@ -1,3 +1,10 @@
+# builder-v1
+
+This repository holds two separate tools:
+
+- **[Story Studio](studio/README.md)**: type a story and get a finished AI video, with free or paid engines. Run `python -m studio`.
+- **Builder v1**: a CLI that turns a spec into a GitHub repository, described below.
+
 ## builder-v1 (Python CLI)
 
 This repository contains **Builder v1**, a Python 3.11+ CLI utility that:
