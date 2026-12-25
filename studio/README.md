@@ -24,7 +24,8 @@ and a 27 MB depth model once.
 |---|---|---|---|---|---|---|
 | **Free** | Pollinations | Pollinations | 3D camera moves | Kokoro, on your computer | $0 | $0 |
 | **Starter** | Pollinations | Muse Image 2, same characters | 3D camera moves | Kokoro | about $0.08 | about $0.35 |
-| **Animated** | Claude Opus 5.6 | Claude drawings, identical characters | Claude animation | Kokoro | about $1.21 | about $4.10 |
+| **Animated** | Claude Opus 5.6 | Claude 3D, identical characters | Acted scenes in several shots | Kokoro | about $5 | about $15 |
+| **Cut-out** | Claude Opus 5.6 | Claude cut-outs, identical characters | Claude animation | Kokoro | about $1.20 | about $4.10 |
 | **Budget** | Pollinations | Muse Image 2, same characters | Mischief 2 AI video | Kokoro | about $0.68 | about $3.65 |
 | **Premium** | Claude Opus 5.6 | Nano Banana 2, same characters | Kling 3 Pro AI video | ElevenLabs | about $4.84 | about $25.66 |
 
@@ -47,18 +48,35 @@ The writer first fixes a **cast** (name, exact look, voice) and the **places**, 
 Under **Cast** on the film page you can rewrite a look, redraw or correct a portrait ("make the scarf green"), choose a
 voice, or add someone. **New story, same cast** starts another film with the same characters and portraits.
 
-## Claude as the animator
+## Claude as the film crew
 
-With a Claude key, **Animated** needs no picture or video service. Claude draws each character once as a jointed puppet,
-and each place once in layers. It then directs every scene: who stands where, walks, turns, points or holds something.
-Your computer renders the result, adds walking, blinking and breathing, and matches mouths to the recorded voices.
-Every scene uses the same puppets, so characters are identical. The look is a cut-out cartoon, whichever style you pick.
+With a Claude key, **Animated** and **Cut-out** need no picture or video service.
 
-**Claude animation** also works on any other picture. Under a scene's Clips, choose it and press **Try it**: Claude looks
-at the picture and sets its water, cloth, clouds and lights moving.
+**Animated** makes a real 3D film. Claude writes programs for a building kit that comes with the app (`stage/`, on three.js):
 
-Claude sends drawings and movements as data, never a program. The app removes anything in a drawing that could load a file
-or reach the internet. Changing the camera, weather or narration only renders again, which is free.
+1. **Characters.** One sculpted model each, with a skeleton, fur or cloth, eyes that look around, and a mouth.
+2. **Places.** One full 3D set each, with its own light, that the camera can move through.
+3. **Scenes.** Claude directs: who walks, looks, feels and holds what, and several camera shots per scene.
+
+After each program Claude sees rendered pictures of its work plus measured faults (a hidden face, two people inside each
+other, a blocked view), and corrects it: up to two rounds for characters and places, one for scenes. The better version is
+always the one kept. The kit adds what should never go wrong: feet that don't slide, blinking, breathing, lip movement from the
+recorded voices, focus and soft shadows. Characters and places are made once and reused, so they are identical in every scene.
+
+Drawing happens on your computer. The first time, the app downloads a browser for it (about 200 MB). A graphics card is used
+if the browser can. Without one, allow about 12 minutes per minute of film. Changing the camera's first move, weather or
+narration only draws again, which is free. All eight styles work.
+
+**Cut-out** is the quick, cheap version: jointed paper puppets on painted layers, always with a flat cartoon look.
+
+**Claude animation** also works on pictures from any other engine. Under a scene's Clips, choose it and press **Try it**:
+Claude looks at the picture and sets its water, cloth, clouds and lights moving.
+
+**What runs on your computer.** In Animated, the programs Claude writes do run on your computer, but only inside a separate
+headless browser page that has no network, no files and none of your keys, and that is ended if it hangs. The browser's own
+sandbox is used where your system allows it. Cut-outs contain no programs: the app removes anything that could load a file.
+
+If Linux says that system libraries are missing, run once: `sudo .venv/bin/python -m playwright install-deps chromium`.
 
 ## Shaping the story
 
@@ -103,9 +121,10 @@ Never use `tailscale funnel`: that would put the app on the public internet.
 
 ```bash
 pip install pytest httpx pytest-xdist
+python -m playwright install chromium --no-shell   # for the 3D tests, skipped without it
 python -m pytest -n 4     # no network, no spending
 ```
 
-`catalog.py` lists engines and prices, `writing.py` plans and writes the script, `engines.py` makes pictures, clips and voices, `drawing.py` briefs
-Claude as the animator and `puppet.py` renders what it draws, `pipeline.py` runs the steps and enforces the limit,
+`catalog.py` lists engines and prices, `writing.py` plans and writes the script, `engines.py` makes pictures, clips and voices, `theatre.py` briefs Claude as
+the 3D film crew and `render3d.py` draws its scenes with the kit in `stage/`, `drawing.py` and `puppet.py` do the same for cut-outs, `pipeline.py` runs the steps and enforces the limit,
 `film.py` cuts the result together. A new fal video model is one entry in `catalog.VIDEO`.

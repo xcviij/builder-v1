@@ -234,9 +234,9 @@ def _living(d: dict) -> dict:
 # ---------------------------------------------------------------- files
 
 def saved(p: Project, take: Take | None) -> Path | None:
-    """The drawing behind a take, if Claude made it."""
+    """The drawing behind a take, if Claude made it as a cut-out."""
     path = p.dir / Path(take.file).with_suffix(".json") if take and take.file else None
-    return path if path and path.exists() else None
+    return path if path and path.exists() and "three" not in _load(path) else None
 
 
 def _load(path: Path) -> dict:

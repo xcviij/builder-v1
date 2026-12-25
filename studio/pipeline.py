@@ -12,7 +12,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from . import catalog, drawing, engines, film, motion, writing
+from . import catalog, drawing, engines, film, motion, theatre, writing
 from .engines import Cancelled, EngineError
 from .store import Character, Project, Scene, Store, Take, new_id
 
@@ -42,15 +42,24 @@ class Spend:
             self.store.save(self.p)
 
 
+# The engines where Claude makes everything itself, and the module that does it.
+CREWS = {"claude-3d": theatre, "claude-art": drawing}
+
+
+def made_by_claude(p: Project, take: Take | None):
+    """The file behind a take that Claude built, whichever way."""
+    return theatre.saved(p, take) or drawing.saved(p, take)
+
+
 def missing_portraits(p: Project) -> list[Character]:
     """Characters who still need a portrait. Only engines that can use one get them automatically."""
     engine = p.engines["image"]
     if not catalog.keeps_characters(engine):
         return []
-    puppets = catalog.IMAGES[engine].get("puppets")
+    crew = CREWS.get(engine)
     # Not for characters whose scenes are all drawn already (older films, or a finished one).
     waiting = [s for s in p.scenes if not s.take("image")]
-    return [c for c in p.characters if not (drawing.saved(p, c.take("portrait")) if puppets else c.take("portrait")) and (not p.written or any(c in p.cast(s) for s in waiting))]
+    return [c for c in p.characters if not (crew.saved(p, c.take("portrait")) if crew else c.take("portrait")) and (not p.written or any(c in p.cast(s) for s in waiting))]
 
 
 def needs_clip(p: Project, s: Scene) -> bool:
@@ -64,7 +73,7 @@ def quote(p: Project) -> dict:
     if not p.written:
         n, seconds = writing.shape(p)
         return catalog.estimate_new(e, n, seconds)
-    likely, pictures, clips, seconds = 0.0, 0, 0, 0.0
+    likely, pictures, seconds, drawing_time = 0.0, 0, 0.0, 0.0
     for s in p.scenes:
         needed = film.clip_seconds(p, s)
         seconds += needed
@@ -74,22 +83,22 @@ def quote(p: Project) -> dict:
             likely += catalog.image_cost(e["image"])
             pictures += 1
         if needs_clip(p, s):
-            clips += 1
+            drawing_time += catalog.clip_minutes(e, needed)
             if not s.take("clip"):
                 likely += clip_cost(p, s, e["video"])
     portraits = len(missing_portraits(p))
     likely += portraits * catalog.portrait_cost(e["image"])
     if place := catalog.IMAGES[e["image"]].get("place"):
-        likely += place * len({s.place or s.id for s in p.scenes if not s.take("image") and not drawing.has_place(p, s)})
+        likely += place * len({s.place or s.id for s in p.scenes if not s.take("image") and not CREWS[e["image"]].has_place(p, s)})
     minutes = ((pictures + portraits) * catalog.IMAGES[e["image"]].get("minutes", .08)
-               + clips * catalog.VIDEO[e["video"]].get("minutes", .5) + .3 + seconds / 60 * .7)
+               + drawing_time + .3 + seconds / 60 * .7)
     return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.3 * 100) / 100, "minutes": round(minutes, 1)}
 
 
 def clip_cost(p: Project, s: Scene, engine: str, fresh: bool = False) -> float:
     if engine == "claude-motion":
         picture = s.take("image")
-        drawn = drawing.saved(p, picture) if picture else catalog.IMAGES[p.engines["image"]].get("puppets")
+        drawn = made_by_claude(p, picture) if picture else catalog.IMAGES[p.engines["image"]].get("puppets")
         if drawn or (not fresh and drawing.plan_for(p, s)):
             return 0.0  # its animation exists, and only needs rendering
     return catalog.video_cost(engine, film.clip_seconds(p, s))
@@ -98,7 +107,7 @@ def clip_cost(p: Project, s: Scene, engine: str, fresh: bool = False) -> float:
 def quote_retake(p: Project, s: Scene, kind: str, engine: str) -> float:
     if kind == "image":
         place = catalog.IMAGES[engine].get("place", 0.0)
-        return catalog.image_cost(engine) + (0.0 if not place or drawing.has_place(p, s) else place)
+        return catalog.image_cost(engine) + (0.0 if not place or CREWS[engine].has_place(p, s) else place)
     if kind == "voice":
         return catalog.voice_cost(engine, engines.spoken(p, s.narration))
     return clip_cost(p, s, engine, fresh=True)
@@ -175,8 +184,8 @@ class Studio:
             if not dest.exists():
                 take.file = ""
         elif kind == "image":
-            if engine == "claude-art":
-                drawing.scene(p, s, dest, spend, cancelled, note)
+            if engine in CREWS:
+                CREWS[engine].scene(p, s, dest, spend, cancelled, note)
                 if cancelled():
                     raise Cancelled
                 take.cost = round(spend.total, 5)
@@ -198,7 +207,10 @@ class Studio:
                 if not deep:
                     take.note = "Made without depth, because its model could not be downloaded."
             elif engine == "claude-motion":
-                drawing.animate(p, s, p.dir / picture.file, dest, needed, seed, spend, cancelled, fresh)
+                if plan := theatre.saved(p, picture):
+                    theatre.animate(p, s, plan, dest, needed, cancelled)
+                else:
+                    drawing.animate(p, s, p.dir / picture.file, dest, needed, seed, spend, cancelled, fresh)
                 if cancelled():
                     raise Cancelled
                 take.duration, take.cost = needed, round(spend.total, 5)
@@ -218,11 +230,13 @@ class Studio:
         p.dir.mkdir(parents=True, exist_ok=True)
         dest = p.dir / f"portrait-{tid}.jpg"
         spend = Spend(self.store, p)
-        if engine == "claude-art":
-            drawing.portrait(p, c, dest, spend, cancelled, note)
+        if engine in CREWS:
+            CREWS[engine].portrait(p, c, dest, spend, cancelled, note)
+            if cancelled():
+                raise Cancelled
         else:
             engines.portrait(engine, p, c, dest, random.randrange(2 ** 31), spend, cancelled, note)
-        cost = spend.total if engine == "claude-art" else catalog.portrait_cost(engine)
+        cost = spend.total if engine in CREWS else catalog.portrait_cost(engine)
         take = Take(id=tid, kind="portrait", engine=engine, file=dest.name, cost=round(cost, 5))
         with self.store.lock:
             c.takes.append(take)
@@ -317,6 +331,8 @@ class Studio:
         if cancelled():
             raise Cancelled
         use = p.engines
+        if use["image"] == "claude-3d":
+            theatre.prepare(lambda text: self._step(p, "cast", text, 0))
         # One at a time, so each portrait can follow the art style of the one before.
         self._each(p, "cast", "Drawing the cast", missing_portraits(p),
                    lambda c: self.draw(p, c, use["image"], cancelled), 1, cancelled)
@@ -338,7 +354,7 @@ class Studio:
                 self._warn(p, f"Scene {p.scenes.index(s) + 1} uses a built-in backdrop. {e}.")
 
         todo = [s for s in p.scenes if not s.take("image")]
-        workers = 1 if use["image"] == "pollinations" else 4
+        workers = 1 if use["image"] == "pollinations" else 2 if use["image"] == "claude-3d" else 4
         if catalog.IMAGES[use["image"]].get("refs"):
             # Draw each place once first, so its later scenes have something to match.
             drawn = {s.place for s in p.scenes if s.take("image")} | {""}
@@ -355,7 +371,7 @@ class Studio:
             engine = use["video"]
             old = s.take("clip")
             if old:  # only here because a clip rendered on this computer no longer fits its narration
-                engine = old.engine if drawing.plan_for(p, s) else "motion"
+                engine = old.engine if made_by_claude(p, s.take("image")) or drawing.plan_for(p, s) else "motion"
             try:
                 self.make(p, s, "clip", engine, cancelled)
             except EngineError as e:
@@ -365,7 +381,7 @@ class Studio:
                 self._warn(p, f"Scene {p.scenes.index(s) + 1} uses camera moves instead of AI video: {e}")
 
         self._each(p, "clip", "Bringing scenes to life", [s for s in p.scenes if needs_clip(p, s)], clip,
-                   2 if use["video"] in ("motion", "claude-motion") else 4, cancelled)
+                   1 if use["image"] == "claude-3d" else 2 if use["video"] in ("motion", "claude-motion") else 4, cancelled)
 
         self._step(p, "film", "Cutting the film together", .05)
         name, seconds = film.assemble(p, lambda done: self._step(p, "film", "Cutting the film together", done))
@@ -386,6 +402,8 @@ class Studio:
             label = {"image": "Painting a new picture", "clip": "Making a new clip", "voice": "Recording a new take"}[kind]
             s.status = label
             self._step(p, "image", label, .5)
+            if engine == "claude-3d" or theatre.saved(p, s.take("image")):
+                theatre.prepare(lambda text: self._step(p, "image", text, .1))
             self.make(p, s, kind, engine, cancelled, note, fresh=True)
             return ""  # back to whatever the project was before
         return job
@@ -393,6 +411,8 @@ class Studio:
     def redraw(self, c: Character, engine: str, note: str = ""):
         def job(p: Project, cancelled) -> str:
             self._step(p, "image", f"Drawing {c.name}", .5)
+            if engine == "claude-3d":
+                theatre.prepare(lambda text: self._step(p, "image", text, .1))
             self.draw(p, c, engine, cancelled, note)
             return ""
         return job

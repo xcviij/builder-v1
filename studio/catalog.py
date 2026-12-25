@@ -23,7 +23,10 @@ IMAGES = {
                      "blurb": "Real AI art. One picture every 45 seconds, small watermark. Characters vary, and two in one picture can blend"},
     "backdrop": {"label": "Built-in backdrops", "tier": "free",
                  "blurb": "Instant and offline. Painted scenery, no characters"},
-    "claude-art": {"label": "Claude drawings", "tier": "paid", "key": "anthropic", "flat": 0.08, "portrait": 0.2, "place": 0.1,
+    "claude-3d": {"label": "Claude 3D", "tier": "paid", "key": "anthropic", "flat": 0.45, "portrait": 0.75, "place": 0.75,
+                  "puppets": True, "stretch": 1.8, "minutes": 2.5, "render": 12,  # minutes per minute of film, without a graphics card
+                  "blurb": "Claude builds sculpted characters and real 3D sets in code, checks its own work and directs every scene"},
+    "claude-art": {"label": "Claude cut-outs", "tier": "paid", "key": "anthropic", "flat": 0.08, "portrait": 0.2, "place": 0.1,
                    "puppets": True, "minutes": 0.3,
                    "blurb": "Claude draws each character once as a jointed puppet, so they are identical in every scene"},
     "muse-2": {"label": "Muse Image 2", "tier": "paid", "key": "fal", "flat": 0.01, "refs": 10,
@@ -52,7 +55,7 @@ VIDEO = {
     "motion": {"label": "3D camera moves", "tier": "free", "minutes": 0.12,
                "blurb": "Finds the depth in each picture and moves a camera through it, with snow, rain and sparks"},
     "claude-motion": {"label": "Claude animation", "tier": "paid", "key": "anthropic", "flat": 0.06, "minutes": 0.4,
-                      "blurb": "Characters walk, act and speak in Claude drawings. In any other picture, water, cloth and light move"},
+                      "blurb": "Characters walk, act and speak in Claude's own scenes. In any other picture, water, cloth and light move"},
     "mischief-2": {"label": "Mischief 2", "tier": "paid", "key": "fal", "per_second": 0.02,
                    "blurb": "Real AI motion at the lowest price",
                    "endpoint": "tbc/mischief/mischief-2/image-to-video", "lengths": [5, 10, 15],
@@ -132,9 +135,12 @@ MODES = {
     "starter": {"label": "Starter", "blurb": "Same characters in every scene, for a cent or so a picture. 3D camera moves",
                 "resolution": 720, "review": True,
                 "engines": {"writer": "pollinations-text", "image": "muse-2", "video": "motion", "voice": "kokoro"}},
-    "animated": {"label": "Animated", "blurb": "Claude draws and animates it all. Identical characters who walk, act and speak. Only needs a Claude key",
+    "animated": {"label": "Animated", "blurb": "A 3D animated film. Claude builds the characters and sets, and they walk, act and speak. Only needs a Claude key",
                  "resolution": 1080, "review": True,
-                 "engines": {"writer": "claude", "image": "claude-art", "video": "claude-motion", "voice": "kokoro"}},
+                 "engines": {"writer": "claude", "image": "claude-3d", "video": "claude-motion", "voice": "kokoro"}},
+    "cutout": {"label": "Cut-out", "blurb": "A flat paper cartoon that Claude draws and animates. Quicker and cheaper than 3D. Only needs a Claude key",
+               "resolution": 1080, "review": True,
+               "engines": {"writer": "claude", "image": "claude-art", "video": "claude-motion", "voice": "kokoro"}},
     "budget": {"label": "Budget", "blurb": "Same characters, and every scene is real AI video at the lowest price",
                "resolution": 720, "review": True,
                "engines": {"writer": "pollinations-text", "image": "muse-2", "video": "mischief-2", "voice": "kokoro"}},
@@ -170,13 +176,18 @@ OVERLAP = 0.6  # crossfade that a clip must also cover
 MAX_SCENES = 150
 
 
-def scene_count(length: int, pace: str) -> int:
-    return max(2, min(MAX_SCENES, math.ceil(length / PACES[pace][1] - 1e-9)))
+def stretch(image: str) -> float:
+    """How much longer than usual a scene is. A 3D scene has several shots, so it carries more of the story."""
+    return IMAGES.get(image, {}).get("stretch", 1)
 
 
-def speech_seconds(length: int, pace: str) -> float:
+def scene_count(length: int, pace: str, image: str = "") -> int:
+    return max(2, min(MAX_SCENES, math.ceil(length / PACES[pace][1] / stretch(image) - 1e-9)))
+
+
+def speech_seconds(length: int, pace: str, image: str = "") -> float:
     """Narration time per scene for a film of this length."""
-    return length / scene_count(length, pace) - PAUSE
+    return length / scene_count(length, pace, image) - PAUSE
 
 
 def writer_cost(engine: str, scenes: int) -> float:
@@ -230,9 +241,14 @@ def video_cost(engine: str, needed: float) -> float:
 
 def minutes(engines: dict, scenes: int, seconds: float) -> float:
     """A rough making time, so nobody is surprised by the free picture queue."""
-    clip = VIDEO[engines["video"]].get("minutes", 0.5)
     picture = IMAGES[engines["image"]].get("minutes", 0.08)
-    return 0.7 + scenes * (picture + clip) + seconds / 60 * 0.7
+    return 0.7 + scenes * (picture + clip_minutes(engines, seconds / max(1, scenes))) + seconds / 60 * 0.7
+
+
+def clip_minutes(engines: dict, seconds: float) -> float:
+    if engines["video"] == "claude-motion" and "render" in IMAGES[engines["image"]]:
+        return IMAGES[engines["image"]]["render"] * seconds / 60  # drawn on this computer, frame by frame
+    return VIDEO[engines["video"]].get("minutes", 0.5)
 
 
 def estimate_new(engines: dict, scenes: int, scene_seconds: float) -> dict:

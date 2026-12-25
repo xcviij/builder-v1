@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#000}</style><canvas id="c"></canvas>
+<script type="module">
+import { Film, sheet } from './film.js'
+let film
+window.studio = {
+  open(w, h) { film = new Film(document.getElementById('c'), w, h); return film.info },
+  load: spec => film.load(spec),
+  sheet: spec => sheet(film, spec),
+  check: () => film.check(),
+  async frames(from, to, fps) { const out = []; for (let i = from; i < to; i++) { film.render(i / fps); out.push(await film.jpeg(.95)) } return out },
+}
+</script>

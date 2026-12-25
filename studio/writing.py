@@ -71,7 +71,7 @@ def split_text(text: str, n: int) -> list[str]:
 
 def own_words(p: Project) -> list[str]:
     """A pasted story, cut into scenes at the chosen pace."""
-    per_scene = catalog.CHARS_PER_SECOND * p.voice_speed * (catalog.PACES[p.pace][1] - catalog.PAUSE)
+    per_scene = catalog.CHARS_PER_SECOND * p.voice_speed * (catalog.PACES[p.pace][1] * catalog.stretch(p.engines.get("image", "")) - catalog.PAUSE)
     return split_text(p.idea, max(1, min(math.ceil(len(p.idea) / per_scene), catalog.MAX_SCENES)))
 
 
@@ -81,12 +81,12 @@ def shape(p: Project) -> tuple[int, float]:
         parts = own_words(p)
         speech = len(p.idea) / (catalog.CHARS_PER_SECOND * p.voice_speed)
         return len(parts), speech / len(parts) + catalog.PAUSE
-    n = catalog.scene_count(p.length, p.pace)
+    n = catalog.scene_count(p.length, p.pace, p.engines.get("image", ""))
     return n, p.length / n
 
 
 def words_per_scene(p: Project) -> int:
-    return max(5, round(catalog.speech_seconds(p.length, p.pace) * catalog.WORDS_PER_SECOND * p.voice_speed))
+    return max(5, round(catalog.speech_seconds(p.length, p.pace, p.engines.get("image", "")) * catalog.WORDS_PER_SECOND * p.voice_speed))
 
 
 # ---------------------------------------------------------------- asking a model
@@ -244,9 +244,13 @@ def write_next(p: Project, spend, cancelled) -> None:
             "- Told by a storyteller in the third person.")
     system = SCENES.format(language=_language(p), view=view)
     if catalog.IMAGES[p.engines["image"]].get("puppets"):
-        system += ("\n\nThis film is animated with jointed puppets of the cast on painted backgrounds. Everyone seen must be in the "
-                   "cast. Build the story on things puppets do well: walking, turning, looking, pointing, reaching, holding, "
-                   "falling, talking to each other. In motion, say who does what, and when.")
+        system += ("\n\nThis film is animated: Claude builds the cast and the sets once, and then directs every scene. Everyone seen must "
+                   "be in the cast. Use few places, each for several scenes. Build the story on acting: arriving, noticing, turning, "
+                   "pointing, reaching, holding, hiding, falling, dancing, and above all talking to each other with short spoken lines. In motion, say who does "
+                   "what, and when.")
+        if catalog.stretch(p.engines["image"]) > 1:
+            system += (" Each scene is filmed in several shots, so its narration may hold two or three lines of dialogue, and motion "
+                       "may tell a short chain of events. Let characters speak in two scenes out of three.")
     elif not catalog.keeps_characters(p.engines["image"]):
         system += ("\n\nThis film's artist blends characters together when two are in one picture. Show exactly one character per "
                    "picture, or none, and cut between them. Only the most important meeting may show two.")

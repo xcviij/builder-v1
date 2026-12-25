@@ -644,7 +644,7 @@ def artist(monkeypatch):
     """Plays Claude the animator. Records what was asked for, and charges a cent each time."""
     asked = []
 
-    def ask(system, content, schema, check, spend, held, what="the script"):
+    def ask(system, content, schema, check, spend, held, what="the script", effort="medium"):
         asked.append(what)
         spend.reserve(held)
         spend.adjust(.01 - held)

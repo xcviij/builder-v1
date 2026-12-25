@@ -26,7 +26,7 @@ def picture_block(jpg: Path | bytes) -> dict:
     return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": base64.b64encode(data).decode()}}
 
 
-def ask(system: str, content, schema: dict, check, spend, held: float, what: str = "the script"):
+def ask(system: str | list, content, schema: dict, check, spend, held: float, what: str = "the script", effort: str = "medium"):
     """`content` is text, or a list of content blocks. `held` is reserved first, then corrected to the real price.
     `check` turns the reply into the result, and raises ValueError or KeyError if it is unusable."""
     import anthropic
@@ -37,10 +37,10 @@ def ask(system: str, content, schema: dict, check, spend, held: float, what: str
         client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
         with client.beta.messages.stream(
             model="claude-opus-5-6",
-            max_tokens=32000,
+            max_tokens=64000 if effort == "high" else 32000,
             system=system,
             messages=[{"role": "user", "content": content}],
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
+            output_config={"effort": effort, "format": {"type": "json_schema", "schema": schema}},
             # If a safety classifier declines, another Claude model gets one try.
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",
@@ -60,7 +60,9 @@ def ask(system: str, content, schema: dict, check, spend, held: float, what: str
     except TypeError as e:  # older SDKs raise this when no credentials resolve
         spend.adjust(-held)
         raise EngineError("Add an Anthropic key in Settings to use Claude.", fatal=True) from e
-    spend.adjust(reply.usage.input_tokens * INPUT + reply.usage.output_tokens * OUTPUT - held)
+    # Instructions that repeat are cached: storing them costs a quarter more, reusing them a tenth.
+    stored, reused = (getattr(reply.usage, f"cache_{x}_input_tokens", 0) or 0 for x in ("creation", "read"))
+    spend.adjust((reply.usage.input_tokens + stored * 1.25 + reused * .1) * INPUT + reply.usage.output_tokens * OUTPUT - held)
     if reply.stop_reason == "refusal":
         raise EngineError(f"Claude declined to make {what}. Try rewording it.")
     if reply.stop_reason != "end_turn":

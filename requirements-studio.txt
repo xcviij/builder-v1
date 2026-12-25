@@ -5,7 +5,9 @@ numpy>=2.0,<3
 pillow>=11,<14
 # Bundles its own ffmpeg binary, so nothing has to be installed by hand.
 imageio-ffmpeg>=0.6,<1
-# Draws the shapes in Claude animation, and moves the camera through pictures.
+# Opens the closed-off browser that draws Claude's 3D scenes. The browser itself is downloaded the first time it is needed.
+playwright>=1.55,<2
+# Draws the shapes in Claude's cut-outs, and moves the camera through pictures.
 resvg-py>=0.6,<0.7
 opencv-python-headless>=4.10,<6
 onnxruntime>=1.20,<2
