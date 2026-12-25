@@ -13,9 +13,9 @@ import cv2
 import numpy as np
 import pytest
 
-from studio import catalog, claude, config, render3d, server, theatre
+from studio import catalog, claude, config, render3d, sampler, server, theatre
 from studio.engines import EngineError
-from studio.media import ffmpeg
+from studio.media import ffmpeg, run
 from studio.render3d import SceneError
 from tests.test_studio import OFFLINE, cast_film, client, finish, home, pretend_depth, small_frames  # noqa: F401
 
@@ -26,12 +26,13 @@ HERO = """function build(k) { const B = (bone, at, size) => ({ shape: 'ball', bo
     armL: [.2,.85,0], foreL: [.35,.7,0], handL: [.45,.55,0], legL: [.1,.45,0], shinL: [.1,.25,0], footL: [.1,.06,0] },
     pieces: [{ mat: 'plain', detail: .3, parts: [B('chest', [0,.7,0], [.2,.3,.15]), B('head', [0,1.15,0], [.25,.25,.25]),
       ...k.mirror({ shape: 'limb', bone: 'armL', from: [.2,.85,0], to: [.45,.55,0], r0: .06, r1: .05, color: 'COLOR' },
-                  { shape: 'limb', bone: 'legL', from: [.1,.45,0], to: [.1,.05,0], r0: .07, r1: .06, color: 'COLOR' })] }],
+                  { shape: 'limb', bone: 'legL', from: [.1,.45,0], to: [.1,.05,0], r0: .07, r1: .06, color: 'COLOR' })] },
+      { mat: 'wool', detail: .3, noFace: true, parts: [{ shape: 'ring', bone: 'neck', at: [0,.95,0], size: [.14,.04], color: '#eec' }] }, { mat: 'gold', detail: .3, noFace: true, parts: [B('chest', [0,.8,.14], [.03,.03,.03])] }],
     face: { eyes: { at: [.09,1.18,.21], size: [.05,.06,.04], iris: '#234', lid: 'COLOR' }, mouth: { at: [0,1.05,.23], dir: [0,0,1], width: .1 } } }) }"""
-SET = "function build(k) { k.sky({ time: 'day' }); k.terrain({ size: 40, height: () => 0, color: '#6a5', kind: 'earth' }); k.add(k.box([1, 1, 1], k.mat('#a33', 'wood'), { at: [3, .5, -3] })) }"
+SET = "function build(k) { k.sky({ time: 'day' }); k.terrain({ size: 40, height: () => 0, color: '#6a5', kind: 'earth' }); const b = k.box([1, 1, 1], k.mat('#a33', 'wood'), { at: [3, .5, -3] }); k.add(b); k.animate(t => { b.rotation.y = t }) }"
 ACT = """function direct(k, s) { let x = -.7
   for (const n in s.actors) { s.actors[n].place(x, 0, 0).feel(0, 'happy').do(.3, 'wave'); x += 1.4 }
-  s.shot(0, { on: Object.keys(s.actors).length ? Object.keys(s.actors) : [[3, .5, -3]], size: 'full' }) }"""
+  s.shot(0, { on: Object.keys(s.actors).length ? Object.keys(s.actors) : [[3, 1.6, -3]], size: 'full' }) }"""
 NOBODY = lambda: False  # noqa: E731
 
 
@@ -45,29 +46,46 @@ def stills(size=(160, 90), check=False, **spec):
         shutil.rmtree(folder)
 
 
+TUNE = {"plan": "", "title": "Pier", "sections": [
+    {"scene": 1, "name": "all", "tempo": 90, "beats": 4, "chords": "C Am F G C Am F C", "parts": [
+        {"instrument": "flute", "level": .8, "pan": .1, "notes": "mp E4:1 G4:1 C5:2 | A4:2 E4:2 | F4:1 A4:1 C5:2 | D5:2 B4:2 | * | A4:4 | F4:4 | E4:4"},
+        {"instrument": "cello", "level": .6, "pan": -.2, "notes": "C3:4 | A2:4 | F2:4 | G2:4 | C3:4 | A2:4 | F2:4 | C3:4"}]}]}
+
+
 @pytest.fixture
 def crew(monkeypatch):
-    """Plays Claude. `crew.replies` may hold special answers, used first, by kind of question."""
+    """Plays Claude. `crew.replies` may hold special answers, used first, by role."""
     class Crew:
         asked: list = []
         replies: dict = {}
         messages: list = []
     c = Crew()
-    c.asked, c.replies, c.messages = [], {}, []
+    c.asked, c.replies, c.messages, drawn = [], {}, [], []
 
     def ask(system, content, schema, check, spend, held, what="the script", effort="medium"):
-        c.asked.append(what)
+        what, _, role = what.rstrip(")").partition(" (")
+        c.asked.append((role, what))
         c.messages.append("\n".join(b.get("text", "") for b in content))
         spend.reserve(held)
         spend.adjust(.01 - held)
-        kind = "review" if schema is theatre.REVIEW_SCHEMA else "model" if "model" in what else "set" if "set" in what else "scene"
-        if c.replies.get(kind):
-            return check(c.replies[kind].pop(0))
-        if kind == "review":
-            return check({"better": "A", "problems": [], "code": ""})
-        return check({"plan": "", "code": {"model": HERO.replace("COLOR", "#c33" if "Ada" in what else "#36c"), "set": SET, "scene": ACT}[kind]})
+        if c.replies.get(role):
+            return check(c.replies[role].pop(0))
+        if "inspector" in role:
+            return check({"faults": [], "good": ["it works"]})
+        if role == "judge":
+            return check({"reason": "", "better": "same"})
+        if role == "composer":
+            return check(json.loads(json.dumps(TUNE)))
+        return check({"plan": "", "code": {"character designer": HERO.replace("COLOR", "#c33" if "Ada" in what else "#36c"), "set builder": SET, "director and animator": ACT}[role]})
     monkeypatch.setattr(claude, "ask", ask)
     monkeypatch.setattr(theatre, "prepare", lambda say=None: None)
+    monkeypatch.setattr(sampler, "font", lambda *a, **k: None)  # the built-in tones: no download in tests
+    # Drawing whole clips has its own test below. Here a plain one of the right length will do.
+    monkeypatch.setattr(render3d, "clip", lambda spec, dest, size, cancelled=None: (drawn.append(spec), run(
+        ["-f", "lavfi", "-i", f"color=c=red:s={size[0]}x{size[1]}:r=30:d={spec['duration']}", "-pix_fmt", "yuv420p", str(dest)])))
+    c.drawn = drawn
+    for name, size in (("BODY", 48), ("FACE", 100), ("SET", 160)):
+        monkeypatch.setattr(theatre, name, size)
     config.save_key("anthropic", "k")
     return c
 
@@ -75,61 +93,30 @@ def crew(monkeypatch):
 THREE_D = {**OFFLINE, "image": "claude-3d", "video": "claude-motion"}
 
 
-def test_a_film_in_3d_builds_each_character_and_place_once(client, crew):  # noqa: F811
-    p = cast_film(engines=THREE_D)
+def makers(crew):
+    return sorted(what for role, what in crew.asked if role in ("character designer", "set builder", "director and animator", "composer"))
+
+
+def test_a_film_in_3d_builds_each_part_once_and_changes_are_free(client, crew):  # noqa: F811
+    p = cast_film(engines=THREE_D, care="quick")
     server.store.add(p)
     base = f"/api/projects/{p.id}"
-    client.post(f"{base}/build", json={"approve": 9})
+    client.post(f"{base}/build", json={"approve": 19})
     q = finish(client, p.id, 240)
     assert (q["status"], q["error"], q["warnings"]) == ("ready", "", [])
-    assert sorted(x for x in crew.asked if "check" not in x) == sorted(
-        ["Ada's model", "Bo's model", "the set for Pier", "the set for this scene", "this scene", "this scene", "this scene"])
-    assert q["spent"] == pytest.approx(.01 * len(crew.asked)) == pytest.approx(
-        sum(t["cost"] for x in (*q["scenes"], *q["characters"]) for t in x["takes"]))
-    plans = [json.loads((p.dir / next(t for t in s["takes"] if t["kind"] == "clip")["file"]).with_suffix(".json").read_text()) for s in q["scenes"]]
-    assert plans[0]["cast"]["Ada"] == plans[1]["cast"]["Ada"] and plans[0]["place"] == plans[1]["place"] != plans[2]["place"]
+    assert makers(crew) == ["Ada's model", "Bo's model", "scene 1", "scene 2", "scene 3", "the set for Pier", "the set for Scene 3"]
+    holders = (*q["scenes"], *q["characters"], *q["places"], q["score"])
+    assert q["spent"] == pytest.approx(.01 * len(crew.asked)) == pytest.approx(sum(t["cost"] for x in holders for t in x["takes"]))
+    assert "music" in q["stems"] and client.get(f"/media/{p.id}/stem-music.m4a").status_code == 200
     # Another camera, other weather and other words only render again, which is free.
     crew.asked.clear()
+    before = {s["id"]: s["chosen"]["clip"] for s in q["scenes"]}
     client.patch(f"{base}/scenes/a", json={"narration": "Some more words than before.", "camera": "orbit", "atmosphere": "snow"})
     assert client.get(base).json()["quote"]["likely"] == 0
     client.post(f"{base}/build", json={})
-    assert finish(client, p.id, 120)["status"] == "ready" and crew.asked == []
-
-
-def test_a_broken_program_is_repaired_and_the_best_version_is_kept():
-    asked, shown = [], []
-
-    class Money:
-        def reserve(self, x): pass
-        def adjust(self, x): pass
-
-    def run(first, reviews, broken=()):
-        asked.clear(), shown.clear()
-        answers = iter(first), iter(reviews)
-
-        def ask(system, content, schema, check, spend, held, what, effort):
-            asked.append(content[-1]["text"])
-            return check(next(answers[schema is theatre.REVIEW_SCHEMA]))
-
-        def show(code):
-            shown.append(code)
-            if code in broken:
-                raise SceneError("x is not defined (line 3)")
-            return b"picture", []
-        old, claude.ask = claude.ask, ask
-        try:
-            return theatre.craft("scene", [{"type": "text", "text": "t"}], show, 2, Money(), 1, "it", NOBODY)
-        finally:
-            claude.ask = old
-    P = lambda n: {"plan": "", "code": f"function {n}(){{}}"}  # noqa: E731
-    R = lambda better, n="": {"better": better, "problems": [], "code": n and f"function {n}(){{}}"}  # noqa: E731
-    one, two, three = (f"function {n}(){{}}" for n in ("one", "two", "three"))
-    assert run([P("one"), P("two")], [R("A")], broken=[one]) == two and "x is not defined (line 3)" in asked[1]
-    assert run([P("one")], [R("A", "two"), R("B", "three"), R("B")]) == three
-    assert run([P("one")], [R("A", "two"), R("A")]) == one           # the change made it worse
-    assert run([P("one"), P("two")], [R("A", "two")], broken=[two]) == one  # the change broke it
-    with pytest.raises(EngineError, match="line 3"):
-        run([P("one")] * 3, [], broken=[one])
+    q = finish(client, p.id, 120)
+    after = {s["id"]: s["chosen"]["clip"] for s in q["scenes"]}
+    assert q["status"] == "ready" and crew.asked == [] and [k for k in before if before[k] != after[k]] == ["a"]
 
 
 @pytest.mark.parametrize("style", sorted(catalog.STYLES))
@@ -209,4 +196,6 @@ def test_clips_have_the_asked_length_and_size(tmp_path):
 
 def test_the_briefs_hold_the_examples_and_no_unfilled_gaps():
     for kind in ("character", "place", "scene"):
-        assert not re.search(r"\{(fox|person|place|scene|moods|acts|bones)\}", theatre.brief(kind)) and "function" in theatre.brief(kind)
+        for design in catalog.DESIGNS:
+            text = theatre.brief(kind, design)
+            assert not re.search(r"\{(\w+_settings|fox|person|place|scene|moods|acts|bones|design|hair|sounds)\}", text) and "function" in text

@@ -1,8 +1,8 @@
 """Claude as a 3D film crew.
 
 Claude writes short programs with the building kit in stage/: one per character, one per place, one per scene.
-Each is rendered, and Claude then looks at the pictures and improves its own work. The version that looks best is
-kept. Characters and places are written once and shared by the whole film, so they are identical in every scene.
+The crew (crew.py) renders, measures, inspects, repairs and compares them until they are right. Characters and places
+are made once and shared by the whole film, so they are identical in every scene.
 The programs only ever run inside the closed-off browser of render3d.py.
 """
 from __future__ import annotations
@@ -11,30 +11,19 @@ import hashlib
 import json
 import shutil
 import tempfile
-import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from . import catalog, claude, film, media, puppet, render3d
+from . import blender, catalog, claude, crew, film, foley, media, puppet, render3d
 from .engines import EngineError, lines, style_of
 from .render3d import RenderError, SceneError
-from .store import Character, Project, Scene, Take
+from .store import Character, Place, Project, Scene, Take
 
 EXAMPLES = Path(__file__).parent / "stage" / "examples"
-_locks: dict[str, threading.Lock] = {}
-_guard = threading.Lock()
-
-CODE_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["plan", "code"],
-    "properties": {"plan": {"type": "string"}, "code": {"type": "string"}},
-}
-REVIEW_SCHEMA = {
-    "type": "object", "additionalProperties": False, "required": ["better", "problems", "code"],
-    "properties": {"better": {"type": "string", "enum": ["A", "B"]},
-                   "problems": {"type": "array", "items": {"type": "string"}}, "code": {"type": "string"}},
-}
+BODY, FACE, SET = 400, 800, 800  # how large the pictures are that inspectors see: one view of a body, a face, and the long side of a set or shot
 
 # ---------------------------------------------------------------- what Claude is told
 
@@ -61,45 +50,44 @@ ALSO: k.THREE, k.rng(seed)() for repeatable chance, k.noise(x,y), k.fbm(x,y), k.
 
 CHARACTER = KIT + """
 
-YOUR JOB: write `function build(k){ ... return k.character({...}) }` for one character. The film needs a star people would recognise as a \
-silhouette, so exaggerate: a big readable head, a clear overall shape, one or two signature details, and two or three main colors.
+YOUR JOB: write `function build(k){ ... return k.character(c) }` for one character: the lead of a finished film, appealing at first sight and impossible to confuse with anyone else.
 
-k.character({
-  kind: 'biped' (people, and animals that walk upright), 'quadruped', 'bird' (biped whose arms are wings), or 'floater' (fish, ghosts, snakes: no legs)
-  joints: where the bones start. hips, chest, neck and head always. armL, foreL, handL (shoulder, elbow, wrist), legL, shinL, footL (hip, knee, \
-ankle). The right side is mirrored. Optional: earL, and jaw for beaks and long jaws, which then opens in speech. On a quadruped the arms are the front legs.
-  tail: [[x,y,z],...] joints along a tail. They become the bones tail1, tail2 and so on, and wag by themselves.
-  loose: {scarf1: {parent:'neck', at:[x,y,z], sway:1, trail:1}} bones for things that swing: \
-scarves, capes, long hair, antennae, small wings on someone who also has arms. sway and trail multiply the normal amount. Names ending in L, or L1, L2, are \
-mirrored, and one may be the parent of the next.
-  pieces: [{mat:'fur', blend:.05, detail:1, parts:[...]}, ...] every part needs bone:'<joint name>'. Each piece is one skin \
-with one material. Optional: rough:.5, fluff:0 to turn strands off.
-  face: {eyes:{at:[x,y,z] of the left eye (positive x), size:[rx,ry,rz], iris, lid (the skin color around it), turn (degrees outward), white, \
-pupil:.5, irisSize:.62, slit:true for cats, kind:'dot' for small black eyes}, brows:{color, and size:.2, width:1.15, gap:1.35 as multiples of the eye} or false, \
-mouth:{at:[x,y,z] on the skin, dir:[x,y,z] outward, width, lip:'#dark', teeth:false for none, jawOnly:true for beaks}}
-  palm: distance from wrist to palm centre
-})
-The character faces +z and stands at the origin with its feet at y=0. Its own left is +x. Eyes, blinking, brows, mouth shapes, speech, breathing, walking \
-and gestures are all done by the kit. Never sculpt eyes, eyelids or a mouth.
+START FROM AN ADJUSTABLE BODY. The kit has professionally built people and creatures, with faces, hair, hands, clothes and fur that move well. Every setting you give \
+becomes a slider for the person making the film.
 
-WHAT MAKES IT WORK
-- Heights: grown people 1.5 to 1.9, children 1 to 1.25, small animals .6 to 1.1 so they share a frame with people. Heads are large: about a quarter \
-of a grown person, a third of a child or small animal.
-- Eyes sit half sunk in the head surface: their centre is about .6 of their depth inside. Big eyes read best: ry about .2 of the head's half height. \
-Brows sit gap times the eye's height above its centre and rise by about half an eye when surprised, so leave forehead above them.
-- The mouth point must lie on the skin below the nose, with clear space around it. A beard or muzzle must not cover it: cut a hollow.
-- Arms hang down slightly away from the body. Put arms, legs and body in separate pieces, or raising an arm will pull the body's side along. \
-Quadruped legs may join the body in one piece.
-- Bones bend at the joints, so split a limb at each joint and let both parts overlap there. A knee may bend a little forward in the rest pose. \
-A quadruped's hind leg needs its real bend.
-- People need hair or a hat that wraps the skull, ears, a nose, a neck, clothes with thickness, collars, cuffs, belts or buttons, hands with a thumb and \
-three fingers, and shoes with soles. Build clothes as their own pieces around the body, not as paint.
-- Badges, stars, pockets and buttons must stand clear of the surface they lie on, by .01 more on wool or fur. Work out the surface depth there from the \
-shapes below them.
-- Hair is a cap that covers the whole skull, plus several overlapping locks made with k.curve or limbs. A piece that must not affect where the mouth and brows sit, such as hair, \
-glasses or a beard, needs noFace:true.
-- detail 1 suits a body. Use up to 1.5 for heads, .4 to .6 for small things. 6 to 12 pieces, 30 to 90 parts.
+const c = k.person({ ... }), all optional:
+{person_settings}
 
+const c = k.animal({ species, ... }), all optional:
+{animal_settings}
+
+Both return a description you can add to before k.character(c):
+- c.spots: useful points on the body as [x,y,z], in the same units as your parts. People: crown, forehead, face, neck, shoulderL, chest, back, belt, hipL, handL, footL. \
+Animals: crown, forehead, neck, chest, back, handL, footL, tailTip. chest, back and belt lie on the surface of the clothes or coat.
+- c.pieces.push({name, mat, noFace:true, blend, detail, parts:[...]}): your own details, built with sculpted parts, each part with bone:'<joint>'. Bones: hips, chest, neck, head, \
+armL, foreL, handL, legL, shinL, footL (and R), earL, tail1, tail2, tail3. A piece is one skin with one material. noFace keeps the face free of it.
+- c.loose.name = {parent:'chest', at:[x,y,z], sway:1, trail:1}: a bone for something that swings. Names ending in L are mirrored.
+- c.height in metres. The body is always built about 1 unit tall and scaled afterwards, so sizes in your parts are shares of the height: a hand is about .06, a button .008.
+- k.control('Name', value, min, max), k.tint('Name', '#color') and k.choose('Name', 'a', ['a','b']) return the value and give your own details a slider too. Use two to six for what \
+someone might want to change.
+
+SOMETHING ELSE ENTIRELY, such as a robot, a ghost, a cloud or a talking teapot: build all of it yourself and pass k.character the full description:
+{kind: 'biped', 'quadruped', 'bird' or 'floater' (no legs), height, joints: {hips, chest, neck, head, and unless a floater armL, foreL, handL, legL, shinL, footL as [x,y,z]}, tail: [[x,y,z],...], \
+loose, pieces, face: {eyes:{at:[x,y,z] of the left eye, size:[rx,ry,rz], iris, lid:'#skin color', turn: degrees outward, pupil:.6, irisSize:1.1, kind:'dot' for button eyes}, \
+brows:{color} or false, mouth:{at:[x,y,z] on the skin, dir:[0,0,1], width, curve:.2, teeth:false|'band'|'buck'|'fangs', shape:'soft' or 'cat'}}}. It faces +z, stands on y=0, and its left is +x. \
+Eyes sit about half sunk in the surface. Never sculpt eyes or a mouth yourself.
+
+WHAT MAKES A STAR
+- Cute and warm, never creepy. Large eyes low on the face, a small mouth, soft round shapes, a big head on a small body for children and small animals. Leave the face settings near 1 \
+unless the description asks for something else: they are tuned already. A wide mouth, small eyes, visible lower teeth or heavy brows make children uneasy.
+- One clear outline: exaggerate one thing, such as huge ears, a tiny body or an enormous scarf. People should know the character from its shadow.
+- Two or three main colors and one accent, with light and dark areas that separate head, body and legs. Avoid pure colors: reds lean to brick, blues to slate.
+- Tell who they are through things: what they wear, carry, mended or collected. Three to six details of your own, in different materials, large enough to be seen from three metres.
+- Details follow the body: bands wrap, straps lie on the surface, bags hang, loose things swing. Build on c.spots so that they fit. Fur stands out about .02 from the surface, so lift \
+things on fur by that much.
+- Asymmetry gives life: one patch, one folded ear, a bag on one side.
+- Heights in metres: grown people 1.5 to 1.85, children 1 to 1.25, small animals .6 to 1 so that they share a frame with people.
+{design}
 Two finished examples show the level and the conventions. Do not copy their designs.
 
 EXAMPLE 1, a young fox:
@@ -108,7 +96,23 @@ EXAMPLE 1, a young fox:
 EXAMPLE 2, an old fisherman:
 {person}
 
-Reply with a short plan (silhouette, colors, proportions in metres) and the code."""
+Make visuals look better than the examples: be generous with craft. Reply with a short plan (who they are, outline, colors, own details) and the code."""
+
+HAIR = "'short'|'crop'|'bob'|'long'|'curly'|'afro'|'ponytail'|'pigtails'|'braids'|'bun'|'spiky'|'mohawk'|'wild'|'balding'|'bald'"
+PERSON_SETTINGS = """{age:'toddler'|'child'|'teen'|'adult'|'elder', height: metres, build:1 (.75 slim to 1.5 broad), shoulders:1, hips:1, belly:0 to 1, skin:'#color', blush:.5, freckles:0 to 1,
+ head:{size:1, width:1, jaw:1, chin:1, cheeks:1, brow:1}, ears:{size:1, out:1}, nose:{size:1, width:1, length:1, up:.3},
+ eyes:{color, size:1, apart:1, height:0, tilt:0, lashes:.35, open:1}, brows:{color, thick:1, arch:1}, mouth:{size:1, lips:1, color, curve:.16},
+ hair:{style:{hair}, color, tip, streak, length, volume:1, curl:0 to 1.6, fringe:'none'|'side'|'straight', part:.25, ribbon} or null, beard:{style:'stubble'|'short'|'full'|'long'|'moustache', color},
+ top:{kind:'sweater'|'shirt'|'tee'|'vest'|'coat'|'hoodie'|'dress'|'robe'|'armour'|'none', color, trim, collar:'crew'|'roll'|'shirt'|'v', pattern:'stripes'|'dots'|'star'|'heart'|'patch', accent, sleeves:'short'|'none', mat},
+ bottom:{kind:'trousers'|'shorts'|'skirt'|'longskirt'|'dungarees'|'none', color, trim}, shoes:{kind:'boots'|'shoes'|'trainers'|'sandals'|'bare', color, high:1},
+ hat:{kind:'beanie'|'cap'|'flatcap'|'straw'|'wizard'|'crown'|'bow'|'hood', color, trim}, glasses:{color}, scarf:{color}, cape:{color}, bag:{color}}"""
+ANIMAL_SETTINGS = """species: fox, cat, dog, bear, rabbit, mouse, wolf, lion, tiger, deer, pig, elephant, dragon, dinosaur, frog, owl, bird, penguin, monster. Start from the nearest one and change it: a badger is a \
+bear with stripes, a red panda a cat with a bushy ringed tail.
+{stands:2 or 4 legs, height: metres, coat:'fur'|'scale'|'feather'|'skin'|'wool', color, belly, accent, young:.85 (0 grown to 1 baby), build:1, tummy:1, legs:1, fluff:1,
+ head:{size:1, width:1, cheeks:1, tufts:0 to 1}, muzzle:{length:.4, width:1, height:1, color, beak:'#color'}, nose:{size:1, color, snout:true},
+ ears:{kind:'pointed'|'round'|'long'|'floppy'|'leaf'|'fins'|'tufts'|'huge'|'none', size:1, inside, tip}, eyes:{color, size:1, apart:1, lashes:0, slit:true}, brows:{thick:1, color},
+ mouth:{size:1, teeth:false|'buck'|'fangs', shape:'cat'|'soft'}, tail:{kind:'bushy'|'thin'|'tuft'|'curl'|'stub'|'puff'|'bare'|'thick'|'spade'|'fan'|'none', length:1, tip},
+ horns:{kind:'straight'|'curved'|'spiral'|'buds'|'antlers'|'tusks', color, size:1}, wings:{kind:'bat'|'bird'|'flipper', color, size:1}, crest:'#color', mane:'#color', mask:'#color of the face', socks:'#color', stripes:'#color', spots:'#color', claws:'#color'}"""
 
 PLACE = KIT + """
 
@@ -143,6 +147,7 @@ every side, including behind the camera at +z.
 - A limited palette with one accent. Vary each copy's color, size and turn a little. Real places are worn, leaning and overgrown.
 - Something always moves: water, boats, birds, smoke, washing, leaves.
 - Glow and lamps color everything near them, so keep them small. Real sizes: doors 2 m, tables .75 m, crates .5 m. Furniture stands on the floor. Nothing floats or cuts through something else.
+{design}- Give the person making the film sliders for what they may want to change: k.control('Name', value, min, max), k.tint('Name', '#color'), k.choose('Name', 'a', ['a','b']) return the value. Three to eight.
 - Keep it light: at most 6 lamps, about 250 separate objects (use scatter), and no loops over 2000.
 
 EXAMPLE, a harbor. It shows the level and the conventions. Do not copy its design:
@@ -179,6 +184,8 @@ name (their mouth), [x,y,z] or an object. With to, it streams there: a dragon's 
 3 a bonfire. Never build these from balls. s.light([x,y,z] or object, [[t,power],...], {color,reach}) is a lamp that comes on, fades or dims: power 0 to 8. \
 s.glow(object, [[t,strength],...]) makes an object of yours light up: .4 to .8 keeps its color, more turns white.
 
+SOUND: s.sound(t, kind, {level:.6, for: seconds, size, at:[x,y,z]}) for things that make a noise. Footsteps, effects, claps and landings make their own. Two to six well placed ones: {sounds}.
+
 CAMERA: s.shot(t, {on:['Name'], size, angle, height, move, lens, offset}). A new shot is a cut.
 - size: 'extreme' (eyes), 'close', 'medium', 'full' (whole body), 'wide', 'vast'. \
 'medium' shows one person from the waist up, or two people whole. on takes names, objects or [x,y,z] points. The kit frames them, keeps \
@@ -202,29 +209,6 @@ EXAMPLE, for lines 0 narrator, 1 Oskar, 2 Finn:
 
 Reply with a short plan (beats and shots) and the code."""
 
-REVIEW = """You are now the supervising animator. You see rendered pictures of the work above, made by the code shown with each. No plan is needed this time. Judge only what the \
-pictures show, against the description and the standard of a finished animated feature.
-
-{look}
-
-- better: which version is better overall. "A" if there is only one.
-- problems: up to 5 visible faults in the better version, the worst first. Be specific about where. Leave out what is merely different from what you would do. \
-Empty if it is ready for the film.
-- code: the complete corrected program, starting from the better version and changing only what fixes the problems. Empty if there are no real problems, or \
-if you were asked only to choose. A rewrite that risks what already works is worse than a small fix."""
-
-LOOK = {
-    "character": """The pictures, left to right and top to bottom: front, three-quarter, side, back, walking, sitting or waving, then the face: calm, happy, sad, \
-angry, surprised, speaking. Check: is it clearly the described character, down to each named detail? Is the head large enough and appealing? Do the eyes sit \
-well in the face, not floating or buried? Is the mouth visible and on the skin? Do hair, hat and clothes wrap the body, without skin poking through? Do limbs \
-join cleanly and bend at the right place? Is anything floating, missing or lumpy?""",
-    "place": """The pictures show the set from the front, right, left, and from high up or close. Check: is it clearly the described place? Is the stage in the middle clear \
-and flat? Is anything floating, sunk or cutting through something else? Are there empty edges, bare horizons or a dull foreground? Do sizes agree? Is the light \
-beautiful, neither muddy nor burnt out?""",
-    "scene": """The pictures show each shot near its start and end, in order (only its middle when there are more than five shots). Check: does it tell the described \
-moment? Is each speaker's face seen? Are people well framed, not cut off, blocked, overlapping or facing away without reason? Are hands and props in the right \
-place? Does the feeling show? Do the shots vary and connect? The measured facts below the pictures are reliable: fix each fault they name.""",
-}
 MOODS = "neutral, happy, joy, sad, angry, afraid, worried, surprised, tired, determined, curious, love, proud"
 ACTS = ("wave, point, reach, pickup, cheer, clap, shrug, think, hug, give, hips, cover (hides the face), nod, shake (the head), tilt (the head), bow, laugh, cry, "
         "tremble, jump, sit, crouch, kneel, sleep, lie, fall, dance, eat, sniff, stretch, swim, climb, look (searches around)")
@@ -234,93 +218,32 @@ def _example(name: str) -> str:
     return (EXAMPLES / f"{name}.js").read_text(encoding="utf-8").strip()
 
 
-def brief(kind: str) -> str:
+def brief(kind: str, design: str = "film") -> str:
+    """What the maker of this kind of work is told. It stays the same within a film, so that it can be cached."""
+    note = catalog.DESIGNS.get(design, catalog.DESIGNS["film"])
+    told = f"- This film's design type is {note[0]}: {note[1]} The kit already applies its proportions, eyes and materials to whatever you build, so choose shapes and colors that suit it.\n"
     if kind == "character":
-        return CHARACTER.replace("{fox}", _example("character")).replace("{person}", _example("person"))
+        return (CHARACTER.replace("{person_settings}", PERSON_SETTINGS.replace("{hair}", HAIR)).replace("{animal_settings}", ANIMAL_SETTINGS)
+                .replace("{design}", told).replace("{fox}", _example("character")).replace("{person}", _example("person")))
     if kind == "place":
-        return PLACE.replace("{place}", _example("place"))
-    return SCENE.replace("{moods}", MOODS).replace("{acts}", ACTS).replace("{scene}", _example("scene")).replace(
+        return PLACE.replace("{design}", told).replace("{place}", _example("place"))
+    return SCENE.replace("{moods}", MOODS).replace("{acts}", ACTS).replace("{scene}", _example("scene")).replace("{sounds}", ", ".join(k for k in foley.LEVEL if not k.startswith("step_"))).replace(
         "{bones}", "hips, chest, neck, head, armL, foreL, handL, legL, shinL, footL, the same with R, and any tail or loose bones")
 
 
-# ---------------------------------------------------------------- write, look, improve
+# ---------------------------------------------------------------- pictures for the crew
 
-def _code(d: dict) -> str:
-    code = d["code"].strip()
-    if code.startswith("```"):
-        code = code.split("\n", 1)[1].rsplit("```", 1)[0]
-    if "function" not in code:
-        raise ValueError("no program")
-    return code
-
-
-def _review(d: dict) -> dict:
-    return {"better": d["better"], "problems": [str(x) for x in d["problems"]][:6], "code": _code(d) if "function" in d["code"] else ""}
-
-
-def _sheet(files: list[str], columns: int) -> bytes:
-    pictures = [cv2.imdecode(np.frombuffer(Path(f).read_bytes(), np.uint8), cv2.IMREAD_COLOR) for f in files]
+def _join(files: list[bytes], columns: int, wide: int = 1600) -> bytes:
+    pictures = [cv2.imdecode(np.frombuffer(f, np.uint8), cv2.IMREAD_COLOR) for f in files]
     pictures += [np.zeros_like(pictures[0])] * (-len(pictures) % columns)
     whole = np.vstack([np.hstack(pictures[i:i + columns]) for i in range(0, len(pictures), columns)])
-    if whole.shape[1] > 1600:
-        whole = cv2.resize(whole, (1600, round(whole.shape[0] * 1600 / whole.shape[1])), interpolation=cv2.INTER_AREA)
-    return cv2.imencode(".jpg", whole, [cv2.IMWRITE_JPEG_QUALITY, 86])[1].tobytes()
+    if whole.shape[1] > wide:
+        whole = cv2.resize(whole, (wide, round(whole.shape[0] * wide / whole.shape[1])), interpolation=cv2.INTER_AREA)
+    return cv2.imencode(".jpg", whole, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
 
 
 def _text(text: str) -> dict:
     return {"type": "text", "text": text}
-
-
-def craft(kind: str, content: list[dict], show, rounds: int, spend, held: float, what: str, cancelled) -> str:
-    """Have Claude write a program, then look at it and improve it. show(code) returns (picture, facts) or raises SceneError.
-    The best version so far is always kept: a repair that breaks something, or looks worse, is thrown away."""
-    system = [{"type": "text", "text": brief(kind), "cache_control": {"type": "ephemeral"}}]
-
-    def write(extra: list[dict]) -> str:
-        return claude.ask(system, content + extra, CODE_SCHEMA, _code, spend, held * .5, what, effort="high")
-
-    def working(code: str, tries: int):
-        """Run a program, giving Claude the error message when it fails."""
-        for left in range(tries, -1, -1):
-            try:
-                return code, *show(code)
-            except SceneError as e:
-                if not left or cancelled():
-                    raise EngineError(f"Claude's program for {what} did not run ({e}). Try again.") from e
-                code = write([_text(f"This program failed:\n{code}\n\nThe error: {e}\n\nReply with the complete corrected program.")])
-    best = working(write([]), 2)
-    other = None
-    for n in range(rounds + 1):
-        last = n == rounds
-        if cancelled() or (last and not other):
-            break
-        ask = list(content)
-        for name, version in (("A", best), ("B", other)):
-            if version:
-                ask += [_text(f"Version {name}:"), claude.picture_block(version[1]),
-                        _text((f"Measured: {'; '.join(version[2])}.\n" if version[2] else "") + f"Its code:\n{version[0]}")]
-        if last:
-            ask.append(_text("Only choose the better version this time. Leave code empty."))
-        try:
-            verdict = claude.ask([*system, _text(REVIEW.replace("{look}", LOOK[kind]))], ask, REVIEW_SCHEMA, _review, spend,
-                                 held * (.08 if last else .3), f"the check of {what}", effort="low" if last else "high")
-        except EngineError as e:
-            if e.fatal and not spend_ran_out(e):
-                raise
-            break  # what exists already works
-        if other and verdict["better"] == "B":
-            best = other
-        if last or not verdict["code"]:
-            break
-        try:
-            other = working(verdict["code"], 1)
-        except EngineError:
-            break
-    return best[0]
-
-
-def spend_ran_out(e: EngineError) -> bool:
-    return "limit" in str(e)
 
 
 def prepare(say=lambda text: None) -> None:
@@ -333,27 +256,25 @@ def prepare(say=lambda text: None) -> None:
             raise EngineError(str(e), fatal=True) from e
 
 
-def _stills(p: Project, spec: dict, size, cancelled, check: bool = False) -> tuple[list[bytes], list[str]]:
+def _run(p: Project, spec: dict, size, cancelled, **more) -> tuple[list[bytes], dict]:
+    """Pictures of a character, place or scene, with what was measured."""
     folder = tempfile.mkdtemp()
     try:
-        out = render3d.render({"kind": "stills", "size": list(size), "spec": {"style": p.style, **spec}, "folder": folder, "check": check}, cancelled)
-        return [Path(f).read_bytes() for f in out["files"]], out["notes"]
+        out = render3d.render({"kind": "stills", "size": list(size), "spec": {"style": p.style, "design": p.design, **spec}, "folder": folder, **more}, cancelled)
+        if cancelled():
+            raise EngineError("Stopped.")
+        return [Path(f).read_bytes() for f in out["files"]], out
     except RenderError as e:
         raise EngineError(str(e), fatal=True) from e
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def _look(p: Project, spec: dict, size, columns: int, cancelled, check: bool = False) -> tuple[bytes, list[str]]:
-    files, notes = _stills(p, spec, size, cancelled, check)
-    if not files:
-        raise EngineError("Stopped.")
-    with tempfile.TemporaryDirectory() as tmp:
-        names = []
-        for i, data in enumerate(files):
-            names.append(str(Path(tmp) / f"{i}.jpg"))
-            Path(names[-1]).write_bytes(data)
-        return _sheet(names, columns), notes
+def _both(first, second):
+    """Two renders at once: they are separate processes."""
+    with ThreadPoolExecutor(2) as pool:
+        a, b = pool.submit(first), pool.submit(second)
+        return a.result(), b.result()
 
 
 # ---------------------------------------------------------------- files
@@ -372,69 +293,135 @@ def _save(path: Path, data: dict) -> None:
     path.write_text(json.dumps({"three": 1, **data}, ensure_ascii=False), encoding="utf-8")
 
 
-def _price(what: str) -> float:
-    return catalog.IMAGES["claude-3d"][what]
+def _price(p: Project, what: str) -> float:
+    return catalog.crew_cost("claude-3d", what, p.care)
+
+
+def _mark(*parts) -> str:
+    return hashlib.sha256(repr(parts).encode()).hexdigest()[:16]
+
+
+def asked(p: Project, holder) -> str:
+    """A fingerprint of what the person asked for. When it changes, the version made from it is out of date."""
+    if isinstance(holder, Scene):
+        return _mark(holder.visual, holder.motion, holder.narration, holder.place, sorted(c.name for c in p.cast(holder)))
+    return _mark(holder.look)
+
+
+def _work(p: Project, kind: str, holder, what: str, system: str, content: list, show, spend, cancelled, brief_: str, start: str = "") -> crew.Result:
+    log = crew.Log(p.dir, f"{kind}:{holder.id}", kind)
+    return crew.Work(kind, what, system, content, show, spend, cancelled, log, p.care, brief_, start).run()
+
+
+def _finish(p: Project, holder, take: Take, made: crew.Result) -> None:
+    """What the crew knows about a version it made."""
+    take.issues, take.good, take.brief = [f"{x.where}: {x.seen}" for x in made.left], made.good, asked(p, holder)
+
+
+def film_of(p: Project) -> str:
+    return f"The film's look is {style_of(p)}, and its design type is {catalog.DESIGNS[p.design][0]}. The kit applies both by itself."
 
 
 # ---------------------------------------------------------------- characters
 
-def portrait(p: Project, c: Character, dest: Path, spend, cancelled, note: str = "") -> None:
-    content = [_text(f"Character: {c.name} ({c.noun or 'character'}). {c.look}\nThe film's look: {style_of(p)}. The kit applies that look by itself.")]
-    now = c.take("portrait")
+def _actor(p: Project, c: Character) -> dict:
+    model = saved(p, c.take("portrait"))
+    return {"code": _load(model)["code"], "tweaks": c.tweaks} if model else {}
+
+
+def _show_character(p: Project, c: Character, code: str, tweaks: dict, cancelled) -> crew.Shown:
+    spec = {"mode": "character", "cast": {c.name: {"code": code, "tweaks": tweaks}}}
+    (views, out), (faces, _) = _both(lambda: _run(p, spec, (BODY, BODY), cancelled, check=True),
+                                     lambda: _run(p, {**spec, "only": [12, 13, 14, 15]}, (FACE, FACE), cancelled))
+    tall, *faults = out["notes"]
+    return crew.Shown([("The whole character from several sides, moving, and with different feelings", _join(views, 4)),
+                       ("The face, large: calm, happy, from the side, and sad", _join(faces, 2))], faults, [f"height {tall} m"])
+
+
+def portrait(p: Project, c: Character, take: Take, spend, cancelled, note: str = "") -> None:
+    brief_ = f"Character: {c.name} ({c.noun or 'character'}). {c.look}\n{film_of(p)}"
+    content, now = [_text(brief_)], c.take("portrait")
     mine = saved(p, now)
     if note.strip() and mine:
+        take.tweaks = dict(now.tweaks)
         content += [claude.picture_block(p.dir / now.file), _text(
             f"This is the current version:\n{_load(mine)['code']}\n\nMake it again with this change, and keep everything else the same: {note.strip()}")]
+        brief_ += f"\nThe person making the film also asked for this change: {note.strip()}"
     elif now and not mine:
         content += [claude.picture_block(p.dir / now.file), _text("Match the character in this portrait closely.")]
     if note.strip() and not mine:
         content.append(_text(f"Important: {note.strip()}"))
+        brief_ += f"\nImportant: {note.strip()}"
     others = [x for x in p.characters if x is not c and saved(p, x.take("portrait"))]
     if others and not mine:
         content += [claude.picture_block(p.dir / others[0].take("portrait").file), _text(
             f"This is {others[0].name}, already finished for the same film. Match its proportions and level of detail, not its design.")]
+    made = _work(p, "character", c, f"{c.name}'s model", brief("character", p.design), content,
+                 lambda code: _show_character(p, c, code, take.tweaks, cancelled), spend, cancelled, brief_)
+    save_portrait(p, c, made.code, take, cancelled)
+    _finish(p, c, take, made)
 
-    def show(code: str):
-        return _look(p, {"mode": "character", "cast": {c.name: {"code": code}}}, (400, 400), 4, cancelled)
-    code = craft("character", content, show, 2, spend, _price("portrait"), f"{c.name}'s model", cancelled)
-    if cancelled():
-        return
-    files, tall = _stills(p, {"mode": "character", "cast": {c.name: {"code": code}}, "only": 1}, (1024, 1024), cancelled, check=True)
-    if files:
-        dest.write_bytes(files[0])
-        _save(dest.with_suffix(".json"), {"code": code, "tall": float(tall[0])})
+
+def save_portrait(p: Project, c: Character, code: str, take: Take, cancelled) -> None:
+    """The picture and the sliders of a character's program."""
+    dest = p.dir / take.file
+    files, out = _run(p, {"mode": "character", "cast": {c.name: {"code": code, "tweaks": take.tweaks}}, "only": 1}, (1024, 1024), cancelled, check=True, controls=True)
+    dest.write_bytes(files[0])
+    _save(dest.with_suffix(".json"), {"code": code, "tall": float(out["notes"][0]), "faults": out["notes"][1:], "controls": out["controls"]["cast"][c.name]})
 
 
 # ---------------------------------------------------------------- places
 
-def _place_file(p: Project, s: Scene) -> tuple[Path, str]:
-    place = next((x for x in p.places if s.place and x.name.casefold() == s.place.casefold()), None)
-    look = place.look if place else f"The setting of this moment, without anyone in it: {s.visual}"
-    key = hashlib.sha256(repr((look, "3d")).encode()).hexdigest()[:16]
-    return p.dir / f"place-{key}.json", look
+def place_of(p: Project, s: Scene) -> Place:
+    """The place where a scene is set. Scenes without a named place get one of their own."""
+    found = next((x for x in p.places if s.place and x.name.casefold() == s.place.casefold()), None)
+    if not found:
+        found = Place(name=s.place or f"Scene {p.scenes.index(s) + 1}", look=f"The setting of this moment, without anyone in it: {s.visual}")
+        s.place = found.name
+        p.places.append(found)
+    return found
 
 
 def has_place(p: Project, s: Scene) -> bool:
-    return _place_file(p, s)[0].exists()
+    place = next((x for x in p.places if s.place and x.name.casefold() == s.place.casefold()), None)
+    return bool(place and saved(p, place.take("set")))
 
 
-def place(p: Project, s: Scene, spend, cancelled) -> Path | None:
-    path, look = _place_file(p, s)
-    with _guard:
-        lock = _locks.setdefault(str(path), threading.Lock())
-    with lock:
-        if not path.exists():
-            mood = p.chapters[s.chapter].mood if s.chapter < len(p.chapters) else p.mood
-            here = [x.visual for x in p.scenes if x.place.casefold() == s.place.casefold()][:8] if s.place else [s.visual]
-            content = [_text(f"Place: {s.place}. {look}\nMood: {mood}. The film's look: {style_of(p)}. The kit applies that look by itself.\n"
-                             "What will happen here, so that the set has room and everything needed for it:\n" + "\n".join(f"- {x}" for x in here))]
-            size = (800, 450) if p.aspect == "landscape" else (450, 800)
-            code = craft("place", content, lambda code: _look(p, {"mode": "place", "world": code}, size, 2, cancelled), 2, spend,
-                         _price("place"), f"the set for {s.place or 'this scene'}", cancelled)
-            if cancelled():
-                return None
-            _save(path, {"code": code})
-    return path
+def _wide(p: Project) -> tuple[int, int]:
+    long, short = SET, SET * 9 // 32 * 2
+    return (long, short) if p.aspect == "landscape" else (short, long)
+
+
+def _show_place(p: Project, code: str, tweaks: dict, cancelled) -> crew.Shown:
+    views, out = _run(p, {"mode": "place", "world": code, "tweaks": tweaks}, _wide(p), cancelled, check=True)
+    return crew.Shown([("The set from the front, from the right, from the left and from above", _join(views, 2))], out["notes"])
+
+
+def build_place(p: Project, place: Place, take: Take, spend, cancelled, note: str = "") -> None:
+    here = [x for x in p.scenes if x.place.casefold() == place.name.casefold()]
+    mood = p.chapters[here[0].chapter].mood if here and here[0].chapter < len(p.chapters) else p.mood
+    brief_ = (f"Place: {place.name}. {place.look}\nMood: {mood}. {film_of(p)}\n"
+              "What will happen here, so that the set has room and everything needed for it:\n" + "\n".join(f"- {x.visual}" for x in here[:8]))
+    content, now = [_text(brief_)], saved(p, place.take("set"))
+    if note.strip() and now:
+        take.tweaks = dict(place.tweaks)
+        content += [claude.picture_block(p.dir / place.take("set").file), _text(
+            f"This is the current version:\n{_load(now)['code']}\n\nMake it again with this change, and keep everything else the same: {note.strip()}")]
+    if note.strip():
+        brief_ += f"\nThe person making the film also asked for: {note.strip()}"
+        if not now:
+            content.append(_text(f"Important: {note.strip()}"))
+    made = _work(p, "place", place, f"the set for {place.name}", brief("place", p.design), content,
+                 lambda code: _show_place(p, code, take.tweaks, cancelled), spend, cancelled, brief_)
+    save_place(p, made.code, take, cancelled)
+    _finish(p, place, take, made)
+
+
+def save_place(p: Project, code: str, take: Take, cancelled) -> None:
+    dest, (w, h) = p.dir / take.file, p.size
+    files, out = _run(p, {"mode": "place", "world": code, "tweaks": take.tweaks, "only": 0}, (w * 2 // 3 // 2 * 2, h * 2 // 3 // 2 * 2), cancelled, check=True, controls=True)
+    dest.write_bytes(files[0])
+    _save(dest.with_suffix(".json"), {"code": code, "faults": out["notes"], "controls": out["controls"]["world"]})
 
 
 # ---------------------------------------------------------------- scenes
@@ -447,78 +434,198 @@ def _said(p: Project, s: Scene) -> list[dict]:
             for (who, _), (a, d, words) in zip(said, v.segments)]
 
 
-def _spec(p: Project, s: Scene, data: dict, seconds: float) -> dict:
-    said, voice = _said(p, s), s.take("voice")
-    cast = {n: {"code": _load(p.dir / f)["code"]} for n, f in data["cast"].items()}
-    lead, talk = film.lead(p, s), {}
+def _parts(p: Project, s: Scene, data: dict) -> tuple[dict, dict]:
+    """The place and cast of a scene as they are now. A character rebuilt later appears in the scene by themselves."""
+    place = next((x for x in p.places if x.name.casefold() == s.place.casefold()), None)
+    world = saved(p, place.take("set")) if place else None
+    where = {"world": _load(world or p.dir / data["place"])["code"], "tweaks": place.tweaks if world else {}}
+    cast = {}
+    for name, file in data["cast"].items():
+        c = next((x for x in p.characters if x.name == name), None)
+        cast[name] = (_actor(p, c) if c else {}) or {"code": _load(p.dir / file)["code"]}
+    return where, cast
+
+
+def scene_spec(p: Project, s: Scene, data: dict, seconds: float, tweaks: dict | None = None) -> dict:
+    where, cast = _parts(p, s, data)
+    said, voice, lead, talk = _said(p, s), s.take("voice"), film.lead(p, s), {}
     rows = [(x["who"], x["start"] - lead, x["end"] - x["start"]) for x in said if x["who"] in cast]
     if rows and voice.file:
-        talk = {n: {"fps": 30, "data": [round(float(x), 3) for x in v]}
+        shapes = puppet.speech(p.dir / voice.file, rows, 30, lead, seconds)
+        talk = {n: {"fps": 30, "data": [round(float(x), 3) for x in v], "mouth": [[round(float(x), 2) for x in row] for row in shapes[n]]}
                 for n, v in puppet.talking(p.dir / voice.file, rows, 30, lead, seconds).items()}
-    return {"style": p.style, "world": _load(p.dir / data["place"])["code"], "cast": cast, "scene": data["code"], "duration": seconds,
+    return {"style": p.style, "design": p.design, **where, "cast": cast, "scene": data["code"], "direct": s.tweaks if tweaks is None else tweaks, "duration": seconds,
             "lines": said, "talk": talk, "move": s.camera or "push_in", "air": s.atmosphere, "seed": p.seed % 1000}
 
 
-def scene(p: Project, s: Scene, dest: Path, spend, cancelled, note: str = "") -> None:
+def stamp(p: Project, s: Scene, moving: bool = True) -> str:
+    """A fingerprint of everything a clip is made from, so that a change anywhere marks exactly the clips it touches."""
+    picture, voice = s.take("image"), s.take("voice")
+    plan = saved(p, picture)
+    if not plan:
+        return ""
+    data = _load(plan)
+    place = next((x for x in p.places if x.name.casefold() == s.place.casefold()), None)
+    cast = [(n, c.take("portrait").id, sorted(c.tweaks.items())) if (c := next((x for x in p.characters if x.name == n), None)) and c.take("portrait") else n for n in data["cast"]]
+    world = (place.take("set").id, sorted(place.tweaks.items())) if place and place.take("set") else data["place"]
+    how = (p.renderer, p.quality) if moving else ()
+    return _mark(picture.id, sorted(s.tweaks.items()), cast, world, voice.id if voice else "", round(film.clip_seconds(p, s), 2), p.style, p.design, p.size, s.camera, s.atmosphere, how)
+
+
+def _middle(p: Project, s: Scene, data: dict, seconds: float) -> float:
+    talk = max((x for x in _said(p, s) if x["who"] in data["cast"]), key=lambda x: x["end"] - x["start"], default=None)
+    return (talk["start"] + talk["end"]) / 2 if talk else seconds * .5
+
+
+def _show_scene(p: Project, s: Scene, data: dict, tweaks: dict, seconds: float, cancelled) -> crew.Shown:
+    spec = scene_spec(p, s, data, seconds, tweaks)
+    (views, out), (faces, _) = _both(lambda: _run(p, {**spec, "mode": "shots"}, _wide(p), cancelled, check=True, controls=True),
+                                     lambda: _run(p, {**spec, "mode": "faces"}, (FACE * 4 // 5, FACE * 4 // 5), cancelled) if data["cast"] else ([], {}))
+    shots = out["controls"]["shots"]
+    each = max(1, round(len(views) / max(1, min(8, len(shots)))))
+    pictures = [(f"Pictures of the shots in order, {each} of each shot, left to right and then down", _join(views, 2 if each == 2 else 3))]
+    if faces:
+        pictures.append(("A closer look at the faces", _join(faces, 2)))
+    said = _said(p, s)
+    return crew.Shown(pictures, out["notes"], [f"shot {i + 1} runs {x['t']:.1f} to {x['end']:.1f} s ({x['size']}, on {', '.join(x['on']) or 'the place'})" for i, x in enumerate(shots)]
+                      + [f"{x['who'] or 'the narrator'} says \"{x['text']}\" from {x['start']:.1f} to {x['end']:.1f} s" for x in said])
+
+
+def scene(p: Project, s: Scene, take: Take, spend, cancelled, note: str = "") -> None:
     cast = {}
     for c in p.cast(s):
         model = saved(p, c.take("portrait"))
         if not model:
             raise EngineError(f"Claude has not built {c.name} in 3D yet. Draw their portrait with Claude 3D under Cast first.")
         cast[c.name] = model.name
-    where = place(p, s, spend, cancelled)
-    if cancelled() or not where:
-        return
+    set_ = place_of(p, s)
+    where = saved(p, set_.take("set"))
+    if not where:
+        raise EngineError(f"Claude has not built {set_.name} yet. Build it under Places first.")
     seconds = film.clip_seconds(p, s)
     data = {"place": where.name, "cast": cast}
-    size = (800, 450) if p.aspect == "landscape" else (450, 800)
-    files, _ = _stills(p, {"mode": "place", "world": _load(where)["code"]}, size, cancelled)
-    if cancelled() or not files:
-        return
+    size = _wide(p)
+    files, _ = _run(p, {"mode": "place", "world": _load(where)["code"], "tweaks": set_.tweaks}, size, cancelled)
     content = [_text("The set, from the front (camera at +z), right (+x), left (-x) and above:")] + [claude.picture_block(x) for x in files]
     content.append(_text(f"The set's code, for exact positions:\n{_load(where)['code']}"))
     for name, file in cast.items():
         content += [_text(f"{name}, {_load(p.dir / file)['tall']:.2f} m tall:"), claude.picture_block((p.dir / file).with_suffix(".jpg"))]
     said = _said(p, s)
-    content.append(_text("\n".join((
+    story = "\n".join((
         f"Cast in this scene: {', '.join(cast) or 'nobody. Tell it with the place and props'}.",
         f"What we see: {s.visual}", f"What moves: {s.motion or 'whatever suits the moment'}", f"Suggested opening shot: {s.shot or 'your choice'}.",
         f"The scene lasts {seconds:.1f} seconds." + (" The lines, with their current times:" if said else f" Narration: {s.narration}"),
-        *(f"- line {i}, {x['start']:.1f} to {x['end']:.1f}s, {x['who'] or 'narrator'}: {x['text']}" for i, x in enumerate(said))))))
+        *(f"- line {i}, {x['start']:.1f} to {x['end']:.1f}s, {x['who'] or 'narrator'}: {x['text']}" for i, x in enumerate(said))))
+    content.append(_text(story))
+    brief_ = f"{story}\n{film_of(p)}\nThe cast: " + " ".join(f"{c.name}: {c.look}" for c in p.cast(s))
     index = p.scenes.index(s)
     if index and p.scenes[index - 1].visual:
         content.append(_text(f"The scene before this one showed: {p.scenes[index - 1].visual}"))
     before = s.take("image")
     if note.strip() and saved(p, before):
+        take.tweaks = dict(before.tweaks)
         content += [claude.picture_block(p.dir / before.file), _text(
             f"This is the current version:\n{_load(saved(p, before))['code']}\n\nDo it again with this change, and keep the rest: {note.strip()}")]
     elif note.strip():
         content.append(_text(f"Important: {note.strip()}"))
-
-    def show(code: str):
-        spec = _spec(p, s, {**data, "code": code}, seconds)
-        return _look(p, {**spec, "mode": "shots"}, size, 2, cancelled, check=True)
-    data["code"] = craft("scene", content, show, 1, spend, _price("flat"), "this scene", cancelled)
-    if cancelled():
-        return
-    middle = max((x for x in said if x["who"] in cast), key=lambda x: x["end"] - x["start"], default=None)
-    at = (middle["start"] + middle["end"]) / 2 if middle else seconds * .5
-    files, _ = _stills(p, {**_spec(p, s, data, seconds), "times": [at]}, p.size, cancelled)
-    if files:
-        dest.write_bytes(files[0])
-        _save(dest.with_suffix(".json"), data)
+    if note.strip():
+        brief_ += f"\nThe person making the film also asked for: {note.strip()}"
+    made = _work(p, "scene", s, f"scene {index + 1}", brief("scene", p.design), content,
+                 lambda code: _show_scene(p, s, {**data, "code": code}, take.tweaks, seconds, cancelled), spend, cancelled, brief_)
+    data["code"] = made.code
+    save_scene(p, s, data, take, cancelled)
+    _finish(p, s, take, made)
 
 
-def animate(p: Project, s: Scene, plan: Path, dest: Path, seconds: float, cancelled) -> None:
-    data = _load(plan)
+def save_scene(p: Project, s: Scene, data: dict, take: Take, cancelled) -> None:
+    """The picture, sliders and sounds of a scene's program."""
+    dest, seconds = p.dir / take.file, film.clip_seconds(p, s)
+    spec = scene_spec(p, s, data, seconds, take.tweaks)
+    files, out = _run(p, {**spec, "times": [_middle(p, s, data, seconds)]}, p.size, cancelled, check=True, controls=True, noises=True)
+    dest.write_bytes(files[0])
+    _save(dest.with_suffix(".json"), {**{k: v for k, v in data.items() if k != "three"}, "faults": out["notes"], "controls": out["controls"]["scene"],
+                                      "shots": out["controls"]["shots"], "noises": out["noises"]})
+
+
+def own_code(p: Project, holder, code: str, take: Take, cancelled) -> None:
+    """A version someone wrote or changed by hand. It has to run, and that is all."""
     try:
-        render3d.clip(_spec(p, s, data, seconds), dest, p.size, cancelled)
+        if isinstance(holder, Character):
+            save_portrait(p, holder, code, take, cancelled)
+        elif isinstance(holder, Scene):
+            save_scene(p, holder, {**_load(saved(p, holder.take("image"))), "code": code}, take, cancelled)
+        else:
+            save_place(p, code, take, cancelled)
+    except SceneError as e:
+        raise EngineError(f"That code does not run: {e}") from e
+
+
+def redraw(p: Project, holder, cancelled) -> None:
+    """New pictures after someone moved a slider. Costs nothing."""
+    take = holder.model
+    code = _load(saved(p, take))["code"]
+    if isinstance(holder, Scene):
+        take.made_from = ""
+        refresh(p, holder, cancelled)
+    else:
+        own_code(p, holder, code, take, cancelled)
+
+
+def refresh(p: Project, s: Scene, cancelled) -> dict:
+    """Bring a scene's still picture, sliders and sounds up to date with its cast, place and settings. Costs nothing."""
+    take = s.take("image")
+    plan, now = saved(p, take), stamp(p, s, moving=False)
+    if take.made_from != now:
+        try:
+            save_scene(p, s, _load(plan), take, cancelled)
+        except SceneError as e:
+            raise EngineError(f"This scene no longer works with its cast or place ({e}). Ask Claude to make it again.") from e
+        take.made_from = now
+    return _load(plan)
+
+
+def stage(p: Project, x) -> dict:
+    """A part as the live view shows it."""
+    look = {"style": p.style, "design": p.design}
+    if isinstance(x, Character):
+        return {"kind": "character", "name": x.name, "tweaks": x.tweaks, "spec": {**look, "cast": {x.name: _actor(p, x)}}}
+    if isinstance(x, Scene):
+        data, seconds = _load(saved(p, x.model)), film.clip_seconds(p, x)
+        voice = x.take("voice")
+        return {"kind": "scene", "tweaks": x.tweaks, "spec": scene_spec(p, x, data, seconds), "voice": voice.file if voice else "", "lead": film.lead(p, x)}
+    return {"kind": "place", "tweaks": x.tweaks, "spec": {**look, "world": _load(saved(p, x.model))["code"], "tweaks": x.tweaks, "cast": {}}}
+
+
+def film_still(p: Project, s: Scene, dest: Path, cancelled) -> None:
+    data, seconds = refresh(p, s, cancelled), film.clip_seconds(p, s)
+    try:
+        blender.still(scene_spec(p, s, data, seconds), _middle(p, s, data, seconds), dest, p.size, "best" if p.quality == "best" else "good", cancelled)
+    except (RenderError, SceneError) as e:
+        raise EngineError(str(e)) from e
+
+
+def export(p: Project, s: Scene, dest: Path, cancelled) -> None:
+    data = refresh(p, s, cancelled)
+    try:
+        blender.export(scene_spec(p, s, data, film.clip_seconds(p, s)), dest, p.size, cancelled)
+    except (RenderError, SceneError) as e:
+        raise EngineError(str(e)) from e
+
+
+def animate(p: Project, s: Scene, dest: Path, seconds: float, cancelled, progress=None) -> None:
+    data = refresh(p, s, cancelled)
+    try:
+        spec = scene_spec(p, s, data, seconds)
+        if p.renderer == "film":
+            blender.clip(spec, dest, p.size, p.quality, cancelled, progress)
+        else:
+            render3d.clip(spec, dest, p.size, cancelled)
     except SceneError as e:
         raise EngineError(f"This scene could not be drawn ({e}). Try it again.") from e
     except RenderError as e:
         raise EngineError(str(e), fatal=True) from e
     if not cancelled():
-        shutil.copyfile(plan, dest.with_suffix(".json"))
+        shutil.copyfile(saved(p, s.take("image")), dest.with_suffix(".json"))
 
 
 assert media.FPS == 30  # the mouths and the renderer count in thirtieths

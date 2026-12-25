@@ -158,6 +158,8 @@ export class Actor {
   step(v) { const L = this.leg * this.root.scale.x; return clamp(L * .62 + v * .16, L * .5, L * (this.kind === 'biped' ? 1.35 : 1.6)) }
   s(name, t) { const a = this.tr[name], f = clamp(t * RATE, 0, a.length - 1.001), i = Math.floor(f); return mix(a[i], a[i + 1], f - i) }
   moodAt(t) { const E = this.events.mood; let i = 0; while (i + 1 < E.length && E[i + 1][0] <= t) i++; const k = smooth(0, .45, t - E[i][0]), a = MOODS[E[Math.max(0, i - 1)][1]], b = MOODS[E[i][1]]; return b.map((v, j) => mix(a[j], v, k)) }
+  /** The recorded mouth shape at this moment. */
+  spoken(t) { const m = this.talk?.mouth; if (!m) return null; const f = t * this.talk.fps, i = Math.floor(f), a = m[i], b = m[i + 1] ?? a; if (!a || !(a[0] + b[0] + a[4] + b[4] + a[3] > .03)) return null; const [open, wide, narrow, close, upper] = a.map((v, j) => mix(v, b[j], f - i)); return { open: open * .8, wide, narrow, close: Math.max(close, 1 - smooth(0, .1, open + upper)), upper: upper * .5 } }
   level(t) { if (!this.talk) return 0; const f = t * this.talk.fps, i = Math.floor(f), a = this.talk.data; return mix(a[i] ?? 0, a[i + 1] ?? 0, f - i) }
   /** Where the mouth is right now, once this moment has been posed. */
   mouthAt(t) { this.root.updateMatrixWorld(true); return this.mouth ? this.bones.head.localToWorld(this.mouth.at.clone().sub(this.mouth.H)) : this.headAt(t) }
@@ -249,7 +251,7 @@ export class Actor {
     }
   }
   expression(t, c, talk, M) {
-    const j = Math.floor(t / 2.7 + this.seed * .37), f = (t / 2.7 + this.seed * .37 - j) * 2.7, at = .4 + 1.6 * noise(j * 5.7, this.seed), bl = Math.max(0, 1 - Math.abs(f - at) / .1), twice = noise(j * 9.1, 3) > .7 ? Math.max(0, 1 - Math.abs(f - at - .28) / .1) : 0, shut = this.stage.calm ? c.blink : clamp(Math.max(bl, twice, c.blink))
+    const j = Math.floor(t / 2.7 + this.seed * .37), f = (t / 2.7 + this.seed * .37 - j) * 2.7, at = .4 + 1.6 * noise(j * 5.7, this.seed), lid = q => q < -.067 ? 0 : q < 0 ? smooth(-.067, 0, q) : q < .04 ? 1 : 1 - smooth(.04, .19, q), bl = lid(f - at), twice = noise(j * 9.1, 3) > .7 ? lid(f - at - .34) : 0, shut = this.stage.calm ? c.blink : clamp(Math.max(bl, twice, c.blink))
     const merry = c.merry ?? 0
     for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.16, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.12, shut), M[1] * .3 * (1 - shut * .7)) }
     for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, M[1]) * size * .22, (M[0] * .5 - Math.max(0, M[1]) * .3 + talk * .12) * size, 0)) }, th * .35)).sub(H); b.rotation.z = side * M[1] * 26 * rad }

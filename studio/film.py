@@ -1,6 +1,7 @@
 """Cut the scenes together: transitions, captions, title, narration, sound and music."""
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from concurrent.futures import ThreadPoolExecutor
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import catalog, config, engines, media, music, sound
+from . import catalog, config, engines, foley, media, music, sound
 from .catalog import MAX_STRETCH, OVERLAP
 from .store import Project, Scene, new_id
 
@@ -144,38 +145,100 @@ def places(p: Project, n: int, seed: int) -> np.ndarray:
     return out
 
 
-def soundtrack(p: Project, total: float) -> np.ndarray:
+def loudness(x: np.ndarray, spoken: np.ndarray | None = None) -> float:
+    """Loudness in LUFS (ITU-R BS.1770), of a whole track or only where `spoken` is true."""
+    x = x[:, None] if x.ndim == 1 else x
+    if len(x) < media.RATE // 2:
+        return -70.0
+    size = 1 << int(np.ceil(np.log2(len(x))))
+    f = np.maximum(np.fft.rfftfreq(size, 1 / media.RATE), 1e-3)
+    s2 = (1j * f / 1681.97) ** 2
+    shelf = (1.584865 * s2 + 1.2585 * (1j * f / 1681.97) / .7072 + 1) / (s2 + (1j * f / 1681.97) / .7072 + 1)  # what the head adds
+    low = (1j * f / 38.135) ** 2 / ((1j * f / 38.135) ** 2 + (1j * f / 38.135) / .5003 + 1)  # what the ear misses
+    hop, block = media.RATE // 10, media.RATE * 4 // 10
+    power = np.zeros((len(x) - block) // hop + 1)
+    for c in range(x.shape[1]):
+        y = np.fft.irfft(np.fft.rfft(x[:, c], size) * shelf * low, size)[:len(x)] ** 2
+        total = np.concatenate([[0], np.cumsum(y, dtype=np.float64)])
+        i = np.arange(len(power)) * hop
+        power += (total[i + block] - total[i]) / block
+    if x.shape[1] == 1:
+        power *= 2  # a mono sound plays from both sides
+    if spoken is not None:
+        power = power[[bool(spoken[i * hop:i * hop + block].mean() > .5) for i in range(len(power))]]
+    db = -.691 + 10 * np.log10(np.maximum(power, 1e-12))
+    loud = power[db > -70]
+    if not len(loud):
+        return -70.0
+    gate = -.691 + 10 * np.log10(loud.mean()) - 10
+    return float(-.691 + 10 * np.log10(loud[-.691 + 10 * np.log10(loud) > gate].mean()))
+
+
+# Where each track sits, in LUFS while it plays: speech clearly in front, music under it, and up when nobody speaks.
+VOICE, MUSIC, PLACES, DUCK = -17.0, -23.5, -35.0, 9.0
+STEMS = {"voice": "Voices", "music": "Music", "effects": "Sound effects", "places": "Places"}
+
+
+def stems(p: Project, total: float) -> dict[str, np.ndarray]:
+    """The film's sound in separate tracks, already balanced. Together they are the mix."""
+    from . import composer  # it needs this module's timing
+
     n = int(total * media.RATE)
-    speech = np.zeros(n, np.float32)
-    at = 0.0
-    for s in p.scenes:
+    speech, effects, at = np.zeros(n, np.float32), np.zeros((n, 2), np.float32), 0.0
+    seed = int(p.id, 16) % 2 ** 32
+    for i, s in enumerate(p.scenes):
         v = s.take("voice")
         if v and v.file:
             x = media.read_wav(p.dir / v.file)
-            peak = float(np.abs(x).max()) or 1.0
-            i = int((at + lead(p, s)) * media.RATE)
-            x = x[: max(0, n - i)]
-            speech[i:i + len(x)] += x * (.85 / peak)
+            j = int((at + lead(p, s)) * media.RATE)
+            x = x[: max(0, n - j)] * 10 ** ((VOICE - loudness(x)) / 20)
+            speech[j:j + len(x)] += x
+        picture = s.take("image")
+        plan = p.dir / Path(picture.file).with_suffix(".json") if picture and picture.file else None
+        if p.sounds and plan and plan.exists() and (cues := json.loads(plan.read_text(encoding="utf-8")).get("noises")):
+            x = foley.track(cues, scene_seconds(p, s), seed + i)
+            j = int(at * media.RATE)
+            x = x[: max(0, n - j)]
+            effects[j:j + len(x)] += x * .32
         at += scene_seconds(p, s)
-    mix = np.repeat(speech[:, None], 2, axis=1)
-    # Duck everything else under the voice: smooth the speech envelope over half a second.
+    # Everything else steps back under the voice, smoothly.
     hop = media.RATE // 50
-    level = np.array([np.abs(speech[i:i + hop]).max() for i in range(0, n, hop)])
+    level = np.array([np.abs(speech[i:i + hop]).max() for i in range(0, n, hop)] or [0.0])
     kernel = np.hanning(35)
     talking = np.clip(np.convolve(level > .03, kernel / kernel.sum(), "same")[:len(level)] * 1.4, 0, 1)
     talking = np.interp(np.arange(n), np.arange(len(talking)) * hop, talking).astype(np.float32)[:, None]
-    seed = int(p.id, 16) % 2 ** 32
+    out = {"voice": np.repeat(speech[:, None], 2, axis=1), "effects": effects * 10 ** (-3 * talking / 20)}
     if p.sounds:
-        mix += places(p, n, seed)[:, None] * (1 - .35 * talking)
+        x = np.repeat(places(p, n, seed)[:, None], 2, axis=1)
+        out["places"] = x * 10 ** ((np.clip(PLACES - loudness(x), -20, 20) - 2.5 * talking) / 20)
     if p.music:
-        sections: list[tuple[str, float]] = []
-        for s in p.scenes:
-            mood = p.chapters[s.chapter].mood if s.chapter < len(p.chapters) else p.mood
-            sections.append((mood, scene_seconds(p, s)))
-        tune = music.score(sections, seed)[:n]
-        mix[:len(tune)] += tune * (1 - .68 * talking[:len(tune)]) * .4
-    peak = float(np.abs(mix).max())
-    return mix / peak * .95 if peak > .95 else mix
+        tune = composer.music(p)
+        if tune is None:
+            sections: list[tuple[str, float]] = []
+            for s in p.scenes:
+                mood = p.chapters[s.chapter].mood if s.chapter < len(p.chapters) else p.mood
+                sections.append((mood, scene_seconds(p, s)))
+            tune = music.score(sections, seed)
+        tune = tune[:n]
+        x = np.zeros((n, 2), np.float32)
+        x[:len(tune)] = tune * 10 ** ((MUSIC - loudness(tune)) / 20)
+        out["music"] = x * 10 ** (-DUCK * talking / 20)
+    return {k: (x * float(np.clip(p.levels.get(k, 1), 0, 2))).astype(np.float32) for k, x in out.items()}
+
+
+def soundtrack(p: Project, total: float, keep: bool = False) -> np.ndarray:
+    """The mix, brought to the loudness of online video (-16 LUFS) without letting any peak clip."""
+    tracks = stems(p, total)
+    mix = sum(tracks.values())
+    gain = 10 ** (np.clip(-16 - loudness(mix), -12, 9) / 20)
+    if keep:
+        for f in p.dir.glob("stem-*.m4a"):
+            f.unlink(missing_ok=True)
+        for name, x in tracks.items():
+            if np.abs(x).max() > 1e-4:
+                media.write_wav(p.dir / "work" / f"{name}.wav", x * gain)
+                media.run(["-i", str(p.dir / "work" / f"{name}.wav"), "-c:a", "aac", "-b:a", "160k", str(p.dir / f"stem-{name}.m4a")])
+    return mix * gain
 
 
 def _normalise(p: Project, s: Scene, out: Path) -> None:
@@ -228,7 +291,7 @@ def assemble(p: Project, report=lambda done: None) -> tuple[str, float]:
     durations = [scene_seconds(p, s) for s in p.scenes]
     total = sum(durations)
     (work / "captions.ass").write_text(subtitles(p), encoding="utf-8")
-    media.write_wav(work / "sound.wav", soundtrack(p, total))
+    media.write_wav(work / "sound.wav", np.clip(soundtrack(p, total, keep=True) * .5, -1, 1))  # half as loud, so that no peak is lost before the limiter
     report(.6)
 
     files = [f"{i}.mp4" for i in range(len(p.scenes))]
@@ -249,7 +312,7 @@ def assemble(p: Project, report=lambda done: None) -> tuple[str, float]:
     # Relative names with cwd=work avoid escaping paths inside filters.
     _join(work, files, durations, how,
           f"ass=captions.ass:fontsdir=fonts,fade=t=in:d=0.5,fade=t=out:st={total - .9:.3f}:d=0.9",
-          ["-i", "sound.wav", "|", "-map", f"{len(files)}:a", "-af", "loudnorm=I=-16:TP=-1.5:LRA=11", "-ar", "48000",
+          ["-i", "sound.wav", "|", "-map", f"{len(files)}:a", "-af", "volume=2,alimiter=limit=0.84:attack=2:release=60:level=false", "-ar", "48000",
            "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
            "-t", f"{total:.3f}", "-movflags", "+faststart", f"../{name}"])
     (p.dir / name).with_suffix(".srt").write_text(srt(p), encoding="utf-8")  # matches this cut, even after later edits

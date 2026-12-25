@@ -405,3 +405,49 @@ def talking(path: Path, lines: list, fps: int, lead: float, seconds: float) -> d
         part = np.clip(rms, 0, 1)[:max(0, len(level) - i)]
         level[i:i + len(part)] = part
     return out
+
+
+def speech(path: Path, lines: list, fps: int, lead: float, seconds: float) -> dict[str, np.ndarray]:
+    """The shape of each speaker's mouth, frame by frame: open, wide (ee), narrow (oo), closed (m, b, p) and teeth (s, f).
+
+    Read from the sound itself, so it fits every voice and language. Vowels differ in where their energy lies: open ones have a
+    high first resonance, ee a high second one, oo a low one. Hissing sounds sit far above, and closed lips are a short silence.
+    """
+    from . import media
+
+    x, out, hop, size = media.read_wav(path), {}, media.RATE / fps, 2048
+    f, window = np.fft.rfftfreq(size, 1 / media.RATE), np.hanning(size)
+
+    def band(power, a, b):
+        return power[:, (f >= a) & (f < b)].sum(1) + 1e-9
+    for name, start, length in lines:
+        rows = out.setdefault(name, np.zeros((max(2, round(seconds * fps)), 5), np.float32))
+        n = max(1, int(length * fps))
+        at = ((start + np.arange(n) / fps) * media.RATE).astype(int)
+        pad = np.pad(x, (size, size * 2))
+        power = np.abs(np.fft.rfft(np.stack([pad[a + size - size // 2 + int(hop / 2):][:size] for a in at]) * window)) ** 2
+        total = np.sqrt(band(power, 100, 9000))
+        loud = np.clip(total / max(1e-6, np.percentile(total, 92)), 0, 1.15) ** .8
+        hiss = np.clip((band(power, 4200, 11000) / band(power, 200, 4000) - .5) / 1.5, 0, 1)
+        jaw = np.log2(band(power, 550, 1100) / band(power, 200, 480))
+        front = np.log2(band(power, 1700, 3000) / band(power, 550, 1300))
+        voiced = loud > .25
+        if voiced.sum() > 4:  # every voice has its own middle
+            jaw = np.clip((jaw - np.median(jaw[voiced])) / (jaw[voiced].std() + .3), -1.5, 1.5)
+            front = np.clip((front - np.median(front[voiced])) / (front[voiced].std() + .3), -1.5, 1.5)
+        else:
+            jaw, front = jaw * 0, front * 0
+        vowel = loud * (1 - hiss)
+        opened = vowel * (.6 + .27 * jaw)
+        wide, narrow = vowel * np.clip(front, 0, 1) * .75, vowel * np.clip(-front - .1, 0, 1) * .8
+        shut = np.zeros(n)
+        for i in range(1, n - 1):  # a dip between two louder moments
+            if loud[i] < .3 and max(loud[max(0, i - 4):i]) > .5 and max(loud[i + 1:i + 5]) > .5:
+                shut[i] = 1 - loud[i] / .3
+        row = np.clip(np.stack([opened, wide, narrow, shut, hiss * np.minimum(1, loud * 2) * .8], 1), 0, 1)
+        k = np.array([.2, .6, .2])
+        row[:, :3] = np.stack([np.convolve(row[:, j], k, "same") for j in range(3)], 1)
+        i = max(0, round((lead + start) * fps) - 1)  # lips move a moment before the sound
+        row = row[:max(0, len(rows) - i)]
+        rows[i:i + len(row)] = row
+    return out

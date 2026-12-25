@@ -1,20 +1,18 @@
 // The stage: light, sky, lenses and shots. Loads the code Claude wrote and renders any moment of it.
 import * as THREE from './three.module.js'
 import { depth, effect, EFFECTS, overlay } from './effects.js'
-import { makeKit, setDesign, design, quality, look, LOOKS, time, setRim, setKey, clamp, mix, smooth, rng, noise } from './kit.js'
+import { makeKit, SKIES, setDesign, design, quality, look, LOOKS, time, setRim, setKey, clamp, mix, smooth, rng, noise, sdf, prepare } from './kit.js'
 import { Actor, character, moods, ACTS } from './actor.js'
 
 const { Vector3: V3, Color } = THREE, rad = Math.PI / 180
 //            sky top, horizon, ground, sun color, sun power, sun height, sun side, fill, fog, exposure, rim, rim power, stars
-const SKIES = {
-  dawn: ['#6f8fc4', '#ffd0a8', '#8a7a78', '#ffc995', 2.6, 14, -50, .9, .012, 1.05, '#ffd9b8', .45, 0], day: ['#3f86d6', '#cfe6f5', '#8f9a7c', '#fff1d6', 3.4, 48, 40, 1, .006, 1, '#cfe4ff', .3, 0],
-  golden: ['#4a86d0', '#ffe6c4', '#978a76', '#ffc684', 3.8, 22, 52, .85, .007, 1, '#ffd7a6', .5, 0], sunset: ['#4a4f8f', '#ff9d73', '#6e5a68', '#ff9352', 3, 9, -40, .8, .013, 1.08, '#ff9f7a', .55, 0],
-  dusk: ['#232c5c', '#c97a94', '#4b4560', '#a99cff', 1.5, 24, 60, .8, .016, 1.25, '#a48cff', .6, .5], night: ['#0a1030', '#2b4475', '#1b2440', '#9dbcff', 1.6, 42, -45, .6, .016, 1.4, '#7ea4ff', .65, 1],
-  overcast: ['#a9b6c2', '#dbe1e4', '#8a8f8c', '#eef2f5', 1.3, 60, 20, 1.35, .02, 1.02, '#dfe8ee', .25, 0], storm: ['#3a4452', '#7c8894', '#474d50', '#c6d3e0', 1, 50, 30, 1, .03, 1.15, '#a8bccd', .4, 0],
-}
 const FS = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}'
 const pass = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: FS, fragmentShader: 'varying vec2 vUv;' + frag, uniforms, depthTest: false, depthWrite: false })
 
+const MOODS_ = ['neutral', 'happy', 'joy', 'sad', 'angry', 'afraid', 'worried', 'surprised', 'tired', 'determined', 'curious', 'love', 'proud']
+const SIZES = ['extreme', 'close', 'medium', 'full', 'wide', 'vast'], LENS = { extreme: 24, close: 26, medium: 30, full: 33, wide: 40, vast: 48 }
+// Every sound the studio can make (sound.py makes them).
+export const SOUNDS = ['knock', 'door', 'creak', 'thump', 'crash', 'pop', 'boing', 'click', 'rustle', 'whoosh', 'gust', 'splash', 'drip', 'pour', 'bubbles', 'bell', 'chime', 'magic', 'sparks', 'fire', 'hiss', 'puff', 'thunder', 'glass', 'coin', 'clap', 'wings', 'paper', 'clock', 'heartbeat', 'whistle', 'horn', 'drum', 'engine', 'beep', 'crunch', 'swallow', 'snore']
 export class Film {
   constructor(canvas, w, h) {
     this.w = w; this.h = h; const r = this.r = new THREE.WebGLRenderer({ canvas, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' })
@@ -24,8 +22,13 @@ export class Film {
     this.cam = new THREE.PerspectiveCamera(35, w / h, .08, 400); this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); this.quadScene = new THREE.Scene(); this.quadScene.add(this.quad); this.quad.frustumCulled = false; this.flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
     this.info = r.getContext().getParameter(r.getContext().getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? 7937); this.passes()
   }
+  /** A new picture size, without loading the scene again. */
+  size(w, h) {
+    this.w = w; this.h = h; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.px.set(1 / w, 1 / h); depth.uRes.value.set(w, h)
+    for (const [t, k] of [[this.main, 1], [this.ao, 2], [this.b1, 4], [this.b2, 4], [this.b3, 16], [this.b4, 16], [this.lens, 1], [this.lit, 1], [this.done, 1]]) t.setSize(Math.max(1, w / k | 0), Math.max(1, h / k | 0))
+  }
   passes() {
-    const px = new THREE.Vector2(1 / this.w, 1 / this.h), Z = 'uniform sampler2D tD;uniform float uN,uF;float Z(vec2 u){float d=texture2D(tD,u).x;return uN*uF/(uF-d*(uF-uN));}'
+    const px = this.px = new THREE.Vector2(1 / this.w, 1 / this.h), Z = 'uniform sampler2D tD;uniform float uN,uF;float Z(vec2 u){float d=texture2D(tD,u).x;return uN*uF/(uF-d*(uF-uN));}'
     depth.tD.value = this.main.depthTexture; depth.uRes.value.set(this.w, this.h)
     const zu = { tD: { value: this.main.depthTexture }, uN: { value: .08 }, uF: { value: 400 } }
     this.pAO = pass(`${Z}uniform vec2 px;uniform float uH;void main(){float z=Z(vUv);if(z>120.){gl_FragColor=vec4(1.);return;}float zx=Z(vUv+vec2(px.x,0.))-z,zx2=z-Z(vUv-vec2(px.x,0.)),zy=Z(vUv+vec2(0.,px.y))-z,zy2=z-Z(vUv-vec2(0.,px.y));zx=abs(zx)<abs(zx2)?zx:zx2;zy=abs(zy)<abs(zy2)?zy:zy2;
@@ -71,17 +74,33 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
     if (spec.world) run(spec.world, 'build', 'the place')(kit); else studio(kit)
     this.scene.add(kit.group); this.light(kit)
     const names = Object.keys(spec.cast ?? {})
-    names.forEach((n, i) => { const own = makeKit(spec.cast[n].tweaks), def = run(spec.cast[n].code, 'build', n)({ ...own, character }); this.controls.cast[n] = own.controls; const a = this.actors[n] = new Actor(n, character(def), i + 1 + (spec.seed ?? 0) % 7); a.root.scale.setScalar((spec.cast[n].height ?? a.height) / a.height); a.ground = (x, z) => { const y = kit.ground(x, z); return Number.isFinite(y) ? y : 0 }; a.tall = a.height * a.root.scale.x; a.long = a.length * a.root.scale.x; this.scene.add(a.root); if (spec.talk?.[n]) a.talk = spec.talk[n] })
+    names.forEach((n, i) => { const own = makeKit(spec.cast[n].tweaks), def = run(spec.cast[n].code, 'build', n)({ ...own, character }); this.controls.cast[n] = own.controls; const a = this.actors[n] = new Actor(n, character(def), i + 1 + (spec.seed ?? 0) % 7); a.root.scale.setScalar((spec.cast[n].tweaks?.height ?? def.height ?? a.height) / a.height); if (!own.controls.some(c => c.id === 'height')) own.controls.unshift({ id: 'height', name: 'Height in metres', group: 'Body', kind: 'number', value: +(def.height ?? a.height).toFixed(2), min: .25, max: 3 }); a.ground = (x, z) => { const y = kit.ground(x, z); return Number.isFinite(y) ? y : 0 }; a.tall = a.height * a.root.scale.x; a.long = a.length * a.root.scale.x; this.scene.add(a.root); if (spec.talk?.[n]) a.talk = spec.talk[n] })
     this.lines = spec.lines ?? []
-    if (spec.scene) run(spec.scene, 'direct', 'the scene')(kit, this.api())
+    this.cues = []; const own = makeKit(spec.direct), mine = this.controls.scene = own.controls
+    names.forEach(n => { const a = this.actors[n], feel = a.feel; let i = 0; a.feel = (t, mood) => feel.call(a, t, MOODS_.includes(mood) ? own.choose(`${n}: feeling ${++i}`, mood, MOODS_, 'Feelings') : mood) })
+    if (spec.scene) run(spec.scene, 'direct', 'the scene')({ ...kit, control: own.control, tint: own.tint, choose: own.choose }, this.api())
     else names.forEach((n, i) => this.actors[n].place((i - (names.length - 1) / 2) * 1.2, 0))
     this.list = Object.values(this.actors); this.list.forEach(a => a.prepare(this.T, this))
     if (!this.shots.length) this.shots.push({ t: 0, on: names, size: names.length ? 'full' : 'wide' })
-    this.shots.sort((a, b) => a.t - b.t); this.shots[0].t = 0; this.shots = this.shots.filter((s, i, q) => s.t < this.T && (!q[i + 1] || q[i + 1].t - s.t > .3 || i === 0))
+    this.shots.sort((a, b) => a.t - b.t); this.shots.forEach((s, i) => { // every shot can be changed by hand
+      const id = `shot${i + 1}.`, g = `Shot ${i + 1}`, pick = (key, name, value, options) => { const v = own.control_({ id: id + key, name, group: g, kind: 'choice', value, options }); if (id + key in (spec.direct ?? {})) s[key] = v }, num = (key, name, value, min, max) => { const v = own.control_({ id: id + key, name, group: g, kind: 'number', value: +value.toFixed(2), min, max }); if (id + key in (spec.direct ?? {})) s[key] = v; return v }
+      if (i) s.t = clamp(s.t + (num('shift', 'Cut earlier or later (seconds)', 0, -2, 2) || 0), .3, this.T - .3)
+      if (!s.from) { pick('size', 'Size', s.size, SIZES); num('angle', 'Camera angle', s.angle ?? (s.on.length > 1 ? 12 : [28, -32, 18][i % 3]), -180, 180); pick('height', 'Camera height', typeof s.height === 'string' ? s.height : 'eye', ['low', 'eye', 'high', 'top']); pick('move', 'Camera move', s.move ?? (this.shots.length < 2 || i === 0 ? this.move : null) ?? ['push_in', 'orbit', 'still'][i % 3], ['push_in', 'pull_out', 'pan_left', 'pan_right', 'orbit', 'rise', 'sink', 'still']) }
+      num('amount', 'How much it moves', s.amount ?? 1, 0, 2.5); num('lens', 'Lens (small is closer)', s.lens ?? LENS[s.size] ?? 32, 12, 75)
+    }); this.shots.sort((a, b) => a.t - b.t); this.shots[0].t = 0; this.shots = this.shots.filter((s, i, q) => s.t < this.T && (!q[i + 1] || q[i + 1].t - s.t > .3 || i === 0))
     this.scene.updateMatrixWorld(true); this.solids = []; kit.group.traverse(o => { if (o.isMesh && o.userData.solid) this.solids.push(o) })
     this.air = air(spec.air, this.w / this.h); if (this.air) this.scene.add(this.air)
     this.act(0); this.shots.forEach((s, i) => { s.i = i; s.end = this.shots[i + 1]?.t ?? this.T; this.frameShot(s) })
+    this.controls.shots = this.shots.map(s => ({ t: +s.t.toFixed(2), end: +s.end.toFixed(2), size: s.size, on: s.on.filter(n => typeof n === 'string'), blocked: !!s.blocked }))
     return { shots: this.shots.length }
+  }
+  /** Everything that makes a noise: the director's own cues, footsteps, effects and landings. pan runs from -1 to 1. */
+  noises() {
+    const out = this.cues.map(c => ({ ...c })), T = this.T, floor = this.kit.inside ? 'wood' : ({ snow: 'snow', sand: 'sand', wood: 'wood', stone: 'stone', plaster: 'stone' }[this.kit.surface] ?? 'grass'), wet = (x, z, y) => (this.kit.waters ?? []).some(w => y < w.level + .03 && Math.abs(x - w.at[0]) < w.size / 2 && Math.abs(z - w.at[1]) < w.size / 2)
+    for (const a of this.list) { const tr = a.tr, per = a.kind === 'quadruped' ? 4 : 2; let last = 0; for (let i = 0; i < tr.ph.length; i++) { const k = Math.floor(tr.ph[i] * per + .02); if (k > last && a.kind !== 'floater' && tr.fly[i] < .3 && tr.v[i] > .15) { const t = i / 60, deck = tr.y[i] > (this.kit.earth?.(tr.x[i], tr.z[i]) ?? tr.y[i]) + .04; out.push({ t: +t.toFixed(3), kind: 'step_' + (wet(tr.x[i], tr.z[i], tr.y[i]) ? 'water' : deck ? 'wood' : floor), level: clamp(.35 + tr.v[i] * .14 + a.tall * .15, .2, 1) * (per === 4 ? .6 : 1), size: a.tall, x: tr.x[i], z: tr.z[i], y: tr.y[i] }) } last = Math.max(last, k) }
+      for (const e of a.events.act) if (e.act === 'jump') out.push({ t: e.t + (e.for ?? 1) * .82, kind: 'thump', level: .5, size: a.tall, x: a.s('x', e.t), z: a.s('z', e.t), y: 0 }); else if (e.act === 'clap') for (let t = e.t + .3; t < e.t + e.for - .2; t += .36) out.push({ t, kind: 'clap', level: .5, x: a.s('x', t), z: a.s('z', t), y: 1 }); else if (e.act === 'fall') out.push({ t: e.t + .7, kind: 'thump', level: .9, size: a.tall, x: a.s('x', e.t), z: a.s('z', e.t), y: 0 }) }
+    for (const e of this.effects) { const kind = { fire: 'fire', smoke: 'puff', steam: 'hiss', sparks: 'sparks', magic: 'magic', splash: 'splash', dust: 'puff', confetti: 'pop', hearts: 'chime' }[e.kind]; if (kind) out.push({ t: e.t0, kind, level: .6, for: e.last }) }
+    return out.filter(c => c.t < T).sort((a, b) => a.t - b.t).map(c => { let pan = c.pan ?? 0, level = c.level ?? .6; if (c.x !== undefined) { const v = this.camAt(clamp(c.t, 0, T - .01)), f = v.at.clone().sub(v.pos).normalize(), d = new V3(c.x, (c.y ?? 0) + .3, c.z).sub(v.pos), far = d.length(); pan = clamp(d.x * -f.z + d.z * f.x, -4, 4) / Math.max(2, far) * .8; level *= clamp(3.2 / Math.max(1.2, far), .12, 1.2) } return { t: +c.t.toFixed(3), kind: c.kind, level: +level.toFixed(3), pan: +pan.toFixed(2), size: +(c.size ?? 1).toFixed(2), for: +(c.for ?? 0).toFixed(2) } })
   }
   api() {
     const S = this, L = this.lines
@@ -101,6 +120,8 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
       /** A light, or the glow of an object, that changes: keys are [[time, strength], ...]. */
       light(at, keys, { color = '#ffc271', reach = 7 } = {}) { const l = new THREE.PointLight(color, 0, reach, 1.8); if (at.isObject3D) at.add(l); else l.position.set(...at); if (!at.isObject3D) S.scene.add(l); S.kit.lamps.push(l); S.updates.push(t => { l.intensity = along(keys, t) * (.94 + .06 * noise(t * 7, 5)) }); return l },
       glow(o, keys) { const all = []; o.traverse(x => { if (x.material) { x.material = x.material.clone(); all.push([x.material, x.material.emissiveIntensity ?? 0, x.material.emissive?.getHex()]) } }); const own = all.some(a => a[1] && a[2]); if (!own) for (const [m] of all) m.emissive?.copy(m.color); S.updates.push(t => { const v = along(keys, t); for (const [m, e, c] of all) if (m.emissive) m.emissiveIntensity = own ? (e && c ? e * v : 0) : v }); return o },
+      /** A sound made by something in the scene. Footsteps, effects and landings make their own. */
+      sound(t, kind, o = {}) { if (!Number.isFinite(t)) throw Error('s.sound: the first value must be a time in seconds'); if (!SOUNDS.includes(kind)) throw Error(`s.sound: there is no "${kind}". Use ${SOUNDS.join(', ')}`); const at = Array.isArray(o.at) ? o.at : null; S.cues.push({ t, kind, level: o.level ?? .6, size: o.size ?? 1, for: o.for ?? 0, ...(at ? { x: at[0], y: at[1], z: at[2] } : {}) }) },
       update(f) { S.updates.push(f) }, add(o) { S.scene.add(o); return o },
     }
   }
@@ -150,7 +171,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     const tall = Math.max(.15, ...actors.map(a => a.tall), ...who.filter(a => Array.isArray(a)).map(() => 1)), big = Math.max(tall, ...actors.map(a => a.long * .75))
     s.wide = { extreme: .42, close: .85, medium: 1.35, full: 1.75, wide: 3.6, vast: 9 }[s.size] ?? 1.35; s.H = (s.size === 'extreme' || s.size === 'close' ? mix(tall, big, .35) : big) * s.wide
     s.waist = s.size === 'medium' && who.length === 1 && actors[0] && actors[0].kind !== 'quadruped'; if (s.waist) s.H = big * .92
-    s.lens = s.lens ?? { extreme: 24, close: 26, medium: 30, full: 33, wide: 40, vast: 48 }[s.size] ?? 32
+    s.lens = s.lens ?? LENS[s.size] ?? 32
     let base = 0
     if (actors.length > 1) { const a = this.point(actors[0], m), b = this.point(actors.at(-1), m), d = b.clone().sub(a); base = Math.atan2(-d.z, d.x); const f = actors[0].s('h', m) + actors.at(-1).s('h', m), mean = Math.atan2(Math.sin(actors[0].s('h', m)) + Math.sin(actors.at(-1).s('h', m)), Math.cos(actors[0].s('h', m)) + Math.cos(actors.at(-1).s('h', m))); if (Math.cos(base - mean) < -.2) base += Math.PI }
     else if (actors[0]) base = actors[0].s('h', m)
@@ -218,7 +239,8 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
 
   /** Facts measured from the scene, so problems are found even when a still does not show them. */
   check() {
-    if (this.spec.mode === 'character') return this.list.map(a => a.tall.toFixed(2))
+    if (this.spec.mode === 'character') return this.list.flatMap(a => [a.tall.toFixed(2), ...inspect(a, this)])
+    if (this.spec.mode === 'place') return survey(this)
     const out = [], n = 24, frus = new THREE.Frustum(), seen = {}, k = this.cam
     for (let i = 0; i < n; i++) {
       const t = (i + .5) / n * this.T; this.act(t); const c = this.camAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld(); frus.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse))
@@ -230,13 +252,41 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     }
     for (const [name, v] of Object.entries(seen)) { const share = v.filter(Boolean).length / n; if (share < .2) out.push(`${name} is almost never in view`) }
     if (this.lines.some(l => this.actors[l.who])) for (const l of this.lines) { const a = this.actors[l.who]; if (!a) continue; let ok = 0; for (const u of [.2, .5, .8]) { const t = mix(l.start, l.end, u); this.act(t); const c = this.camAt(t), h = a.headAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld(); frus.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse)); const f = a.s('h', t); if (frus.containsPoint(h) && (c.pos.x - h.x) * Math.sin(f) + (c.pos.z - h.z) * Math.cos(f) > -.2 * h.distanceTo(c.pos)) ok++ } if (!ok) out.push(`${l.who}'s face is never seen while saying the line at ${l.start.toFixed(1)}s`) }
-    out.push(`shots start at ${this.shots.map(s => s.t.toFixed(1) + 's').join(', ')}`)
     for (const s of this.shots) if (s.end - s.t < .8 && this.shots.length > 1) out.push(`the shot at ${s.t.toFixed(1)}s lasts only ${(s.end - s.t).toFixed(1)} seconds, too short to read`)
     for (const s of this.shots) if (s.blocked) out.push(`something blocks the view in the shot at ${s.t.toFixed(1)}s`)
     // The same fault at several moments is one fault.
     const once = new Map(); for (const x of out) { const at = / at ([\d.]+)s$/.exec(x), key = at ? x.slice(0, at.index) : x, had = once.get(key); once.set(key, had ? [had[0], at?.[1]] : [at?.[1], null]) }
     return [...once].map(([x, [a, b]]) => a ? `${x} at ${a}s${b ? ` and until ${b}s` : ''}` : x).slice(0, 12)
   }
+}
+/** Measured faults of a character. These need no opinion. */
+function inspect(a, film) {
+  const out = [], f = a.def.face, P = a.headParts, say = (bad, text) => bad && out.push(text), pct = v => Math.round(v * 100) + '%', L = a.def.joints
+  if (P.length && f.eyes) {
+    const e = f.eyes, at = Array.isArray(e.at[0]) ? e.at : [e.at], [x, y, z] = at[0], size = [].concat(e.size ?? .05), sx = size[0], sz = size[2] ?? size[0], cast = (from, dx) => { let q = from; for (let i = 0; i < 50; i++) { const d = sdf(P, q, y, z - sz * 1.5); if (d < 1e-4) break; q += d * .9 * dx; if (Math.abs(q) > 3) return 0 } return q }
+    const W = cast(2, -1) - cast(-2, 1), d = sdf(P, x, y, z), dot = e.kind === 'dot'; a.headWidth = W
+    if (W > .01) { const w = sx * 2 / W
+      say(!dot && w < .11, `the eyes are only ${pct(w)} of the head's width: small eyes look unfriendly (aim for 18% to 30%)`); say(w > .42, `the eyes are ${pct(w)} of the head's width and crowd the face`)
+      say(d > sz * .75, 'the eyes float in front of the face'); say(d < -sz * 1.02, 'the eyes are buried inside the head')
+      if (f.mouth?.at && !f.mouth.jawOnly) { const m = f.mouth, mw = (m.width ?? .1) / W, md = sdf(P, ...m.at); say(mw > .62, `the mouth is ${pct(mw)} of the head's width: wide mouths look menacing (aim for 20% to 40%)`); say(Math.abs(md) > W * .05, `the mouth is ${md > 0 ? 'in front of' : 'inside'} the skin by ${(Math.abs(md) * a.root.scale.x * 100).toFixed(1)} cm`); say(m.at[1] > y, 'the mouth sits above the eyes') } }
+  }
+  const lists = a.def.pieces.filter(p => p.parts).map(p => ({ name: p.name ?? p.mat ?? 'piece', parts: p.parts.flat(9).filter(x => x && !x.op && !['panel', 'skirt', 'sheet'].includes(x.shape)).map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })) })).filter(p => p.parts.length)
+  if (lists.length > 1) for (const p of lists) { let near = 9; for (const q of lists) if (q !== p) for (const x of p.parts) for (const pt of x.a ? [x.a, x.b] : [x.c]) if (pt) near = Math.min(near, sdf(q.parts, ...pt) - (x.a ? Math.max(x.r0, x.r1) : Math.max(...x.s))); say(near > .02, `the piece "${p.name}" floats ${(near * a.root.scale.x * 100).toFixed(0)} cm away from everything else`) }
+  const soles = a.def.pieces.filter(p => p.parts).flatMap(p => p.parts.flat(9).filter(x => x && !x.op && /^(foot|shin|hand|fore)/.test(x.bone ?? '')).map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })))
+  if (a.kind !== 'floater' && soles.length && L.footL) { let low = 9; for (const j of ['footL', 'footR']) for (const z of [-.03, 0, .04, .08]) { const [x, , z0] = L[j]; let y = -.4; for (let i = 0; i < 60; i++) { const d = sdf(soles, x, y, z0 + z); if (d < 1e-3) { low = Math.min(low, y); break } y += Math.max(.002, d * .9); if (y > .5) break } }
+    const cm = v => (v * a.root.scale.x * 100).toFixed(0); say(low > .035 && low < 9, `the feet end ${cm(low)} cm above the ground`); say(low < -.035, `the feet reach ${cm(-low)} cm below the ground`) }
+  say(a.def.pieces.length < 3, 'only one or two pieces: the character needs clothing or details in their own materials')
+  return out
+}
+/** Measured faults of a set. */
+function survey(film) {
+  const out = [], ray = new THREE.Raycaster(), down = new V3(0, -1, 0), all = []; film.kit.group.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.water) all.push(o) }); film.scene.updateMatrixWorld(true); let hit = 0, n = 0, slope = 0
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const x = i * .6, z = j * .6, g = film.floor({ x, z }); slope = Math.max(slope, Math.abs(g - film.floor({ x: 0, z: 0 }))); ray.set(new V3(x, g + 1.9, z), down); const h = ray.intersectObjects(all, false)[0]; n++; if (h && h.point.y > g + .12) hit++ }
+  if (hit / n > .2) out.push(`${Math.round(hit / n * 100)}% of the stage in the middle (2.4 by 2.4 m) is blocked by objects`)
+  if (slope > .5) out.push(`the ground rises ${slope.toFixed(1)} m across the stage, too steep to act on`)
+  if (!film.kit.updates.length) out.push('nothing on this set moves')
+  const tris = film.r.info.render.triangles; if (tris > 9e6) out.push(`the set is very heavy (${(tris / 1e6).toFixed(1)} million triangles)`)
+  return out
 }
 function run(code, name, what) {
   let f; try { f = new Function('THREE', `"use strict";${code}\n;return typeof ${name}==='function'?${name}:null`)(THREE) } catch (e) { throw Error(`${what}: ${e.message}`) }
@@ -263,14 +313,17 @@ export async function sheet(film, spec) {
     E.look.push([0, far]); a.place(0, 0); for (const [t, m] of [[10, 'happy'], [13, 'sad'], [16, 'angry'], [19, 'surprised']]) a.feel(t, m); a.walk(24, 28, [0, a.tall * 3]); a.do(32, a.kind === 'quadruped' ? 'sit' : 'wave', { for: 4 }); a.prepare(40, film); a.talk = { fps: 30, data: Array(1200).fill(0).map((_, i) => i > 1080 ? 1 : 0) }
     film.calm = true; const T = a.tall, big = Math.max(T, a.long), v = (t, yaw, H, y, up = .1) => { film.act(t); const c = new V3(a.s('x', t), y, a.s('z', t)), d = H / 2 / Math.tan(14 * rad); return [t, { sharp: 1, pos: c.clone().add(new V3(Math.sin(yaw * rad) * d, up * d, Math.cos(yaw * rad) * d)), at: c, fov: 28, focus: d, H }] }, eyeY = a.headAt(0).y, fh = Math.max(T * .3, (a.box.max.y - a.def.joints.head[1]) * a.root.scale.x) * 1.9
     const H = big * 1.2, list = [v(1, 0, H, T * .5), v(1, 38, H, T * .5), v(1, 90, H, T * .5), v(1, 180, H, T * .5), v(26, 65, H, T * .5), v(34, 25, H * 1.15, T * .55), v(1, 18, fh, eyeY), v(11.5, 18, fh, eyeY), v(14.5, 18, fh, eyeY), v(17.5, 18, fh, eyeY), v(20.5, 18, fh, eyeY), v(38, 25, fh, eyeY)]
-    for (const [t, c] of spec.only ? [list[spec.only]] : list) { const w = c; if (t === 38) { w.at.set(a.s('x', t), eyeY, a.s('z', t)); } film.render(t, w); out.push(await film.jpeg(.9)) }
+    list.push(v(1, 0, fh, eyeY), v(14.5, 0, fh * .92, eyeY), v(38, 32, fh * .92, eyeY), v(1, 90, fh, eyeY)) // large, for the face inspector
+    for (const [t, c] of spec.only ? [].concat(spec.only).map(i => list[i]) : list.slice(0, 12)) { const w = c; if (t === 38) { w.at.set(a.s('x', t), eyeY, a.s('z', t)); } film.render(t, w); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'place') {
     film.load({ ...spec, duration: 8, cast: {} }); const y = (x, z) => film.floor({ x, z }), inside = film.kit.inside, V = (px, h, pz, ax, ay, az, fov) => ({ pos: new V3(px, y(px, pz) + h, pz), at: new V3(ax, y(ax, az) + ay, az), fov, focus: Math.hypot(px - ax, pz - az), H: 8, big: true })
     const list = inside ? [V(0, 1.5, inside.d * .48, 0, 1, 0, 60), V(inside.w * .4, 1.3, inside.d * .42, -1, .9, -1, 50), V(-inside.w * .4, 1.3, inside.d * .42, 1, .9, -1, 50), V(0, 1, 2.6, 0, .8, 0, 34)] : [V(0, 1.7, 8.5, 0, 1.2, 0, 42), V(7, 1.5, 5, -1, 1, -1, 42), V(-7, 1.5, 5, 1, 1, -1, 42), V(0, 7, 17, 0, .5, -2, 42)]
     for (const c of spec.only !== undefined ? [list[spec.only]] : list) { film.render(3, c); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'shots') { // the start and end of every shot
-    film.load(spec); const L = film.shots, each = L.length > 5 ? [.55] : [.2, .85]
+    film.load(spec); const L = film.shots, each = L.length > 5 ? [.55] : L.length > 3 ? [.2, .85] : [.12, .5, .9]
     for (const s of L.slice(0, 8)) for (const u of each) { film.render(mix(s.t, s.end, u)); out.push(await film.jpeg(.9)) }
+  } else if (spec.mode === 'faces') { // a closer look at whoever each shot is about
+    film.load(spec); for (const s of film.shots.slice(0, 6)) { const t = mix(s.t, s.end, .6); film.act(t); const c = film.camAt(t), who = (s.actors?.length ? s.actors : film.list).map(a => [a, a.headAt(t)]).sort((a, b) => a[1].distanceTo(c.pos) - b[1].distanceTo(c.pos))[0]; if (!who || out.length > 3) continue; const [a, h] = who, d = h.distanceTo(c.pos); film.render(t, { ...c, at: h, fov: clamp(2 * Math.atan(a.tall * .34 / d) / rad, 3, 60), sharp: 1 }); out.push(await film.jpeg(.9)) }
   } else { film.load(spec); for (const t of spec.times) { film.render(clamp(t, 0, spec.duration - .01)); out.push(await film.jpeg(.94)) } }
   return out
 }

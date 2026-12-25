@@ -23,9 +23,9 @@ IMAGES = {
                      "blurb": "Real AI art. One picture every 45 seconds, small watermark. Characters vary, and two in one picture can blend"},
     "backdrop": {"label": "Built-in backdrops", "tier": "free",
                  "blurb": "Instant and offline. Painted scenery, no characters"},
-    "claude-3d": {"label": "Claude 3D", "tier": "paid", "key": "anthropic", "flat": 0.45, "portrait": 0.75, "place": 0.75,
-                  "puppets": True, "stretch": 1.8, "minutes": 2.5, "render": 12,  # minutes per minute of film, without a graphics card
-                  "blurb": "Claude builds sculpted characters and real 3D sets in code, checks its own work and directs every scene"},
+    "claude-3d": {"label": "Claude 3D", "tier": "paid", "key": "anthropic", "flat": 0.85, "portrait": 1.3, "place": 0.9,
+                  "puppets": True, "stretch": 1.8, "minutes": 4, "render": 12,  # minutes per minute of film, without a graphics card
+                  "blurb": "A crew of Claude agents builds sculpted characters and real 3D sets in code, inspects them, repairs them and directs every scene"},
     "claude-art": {"label": "Claude cut-outs", "tier": "paid", "key": "anthropic", "flat": 0.08, "portrait": 0.2, "place": 0.1,
                    "puppets": True, "minutes": 0.3,
                    "blurb": "Claude draws each character once as a jointed puppet, so they are identical in every scene"},
@@ -128,6 +128,19 @@ STYLES = {
     "pixel": ("Pixel art", "detailed 16-bit pixel art scene, limited palette"),
 }
 
+# What characters and sets are made of, and how they are shaped (stage/designs.js does the work).
+DESIGNS = {
+    "film": ("Feature film", "Big glossy eyes, soft skin, real fur and cloth. The all-round choice."),
+    "natural": ("Natural", "Closer to real proportions, with smaller heads and eyes, longer legs and long fur."),
+    "plush": ("Plush toys", "Cuddly stuffed toys with short pile, stitched noses and shiny button eyes, in a felt world."),
+    "felt": ("Needle felt", "Hand-made wool felt with visible fibres, bead eyes and simple shapes."),
+    "clay": ("Clay", "Stop-motion plasticine with fingerprints, moving in small steps."),
+    "vinyl": ("Vinyl toys", "Smooth collectable figures with huge heads, tiny bodies and a glossy finish."),
+    "picture": ("Picture book", "Hand-painted gouache, small dark eyes, rosy cheeks and gentle shapes."),
+    "chibi": ("Chibi", "Two heads tall with enormous bright eyes and tiny features. Goes well with the Anime look."),
+    "lowpoly": ("Low poly", "Crisp folded-paper facets and flat color. Clean and modern."),
+}
+
 MODES = {
     "free": {"label": "Free", "blurb": "AI pictures with 3D camera moves. Characters vary from scene to scene",
              "resolution": 720, "review": False,
@@ -199,6 +212,7 @@ def default_narrator(voice_engine: str) -> str:
     return next(iter(NARRATORS[voice_engine]))
 
 
+SCORE_COST = .35  # Claude writing the music, note by note
 MAX_STRETCH = 1.35  # how far a clip may be slowed to fill its scene before it looks odd
 
 
@@ -217,6 +231,14 @@ def clip_length(engine: str, needed: float) -> int:
 
 def image_cost(engine: str) -> float:
     return IMAGES[engine].get("flat", 0.0)
+
+
+CARE = {"quick": .6, "careful": 1.0, "best": 2.0}  # what each level of care costs, compared with the prices above
+
+
+def crew_cost(engine: str, what: str, care: str = "careful") -> float:
+    """What Claude's crew costs for a character ("portrait"), a "place" or a scene ("flat")."""
+    return round(IMAGES[engine].get(what, IMAGES[engine].get("flat", 0.0)) * (CARE[care] if engine == "claude-3d" else 1), 4)
 
 
 def voice_cost(engine: str, text: str) -> float:
@@ -239,10 +261,10 @@ def video_cost(engine: str, needed: float) -> float:
     return rate * clip_length(engine, needed) if rate else 0.0
 
 
-def minutes(engines: dict, scenes: int, seconds: float) -> float:
+def minutes(engines: dict, scenes: int, seconds: float, crew: float = 1, draw: float | None = None) -> float:
     """A rough making time, so nobody is surprised by the free picture queue."""
-    picture = IMAGES[engines["image"]].get("minutes", 0.08)
-    return 0.7 + scenes * (picture + clip_minutes(engines, seconds / max(1, scenes))) + seconds / 60 * 0.7
+    picture = IMAGES[engines["image"]].get("minutes", 0.08) * crew
+    return 0.7 + scenes * picture + (scenes * clip_minutes(engines, seconds / max(1, scenes)) if draw is None else draw) + seconds / 60 * 0.7
 
 
 def clip_minutes(engines: dict, seconds: float) -> float:
@@ -251,19 +273,22 @@ def clip_minutes(engines: dict, seconds: float) -> float:
     return VIDEO[engines["video"]].get("minutes", 0.5)
 
 
-def estimate_new(engines: dict, scenes: int, scene_seconds: float) -> dict:
+def estimate_new(engines: dict, scenes: int, scene_seconds: float, care: str = "careful", draw: float | None = None) -> dict:
     """Price a film before it is written, as a likely cost and a spending limit."""
     text = "x" * int(max(1.0, scene_seconds - PAUSE) * CHARS_PER_SECOND)
     art = IMAGES[engines["image"]]
-    extras = 2 * portrait_cost(engines["image"]) if keeps_characters(engines["image"]) else 0.0
-    extras += art.get("place", 0.0) * min(6, math.ceil(scenes / 3))
+    crew = CARE[care] if engines["image"] == "claude-3d" else 1
+    extras = 2 * portrait_cost(engines["image"]) * crew if keeps_characters(engines["image"]) else 0.0
+    extras += art.get("place", 0.0) * min(6, math.ceil(scenes / 3)) * crew
     # A scene Claude drew already holds its animation.
     clip = 0.0 if art.get("puppets") and engines["video"] == "claude-motion" else video_cost(engines["video"], scene_seconds + OVERLAP)
     likely = writer_cost(engines["writer"], scenes) + extras + scenes * (
-        image_cost(engines["image"]) + clip + voice_cost(engines["voice"], text))
+        image_cost(engines["image"]) * crew + clip + voice_cost(engines["voice"], text))
+    if engines["image"] == "claude-3d":
+        likely += SCORE_COST * crew
     # Scenes can run long and step up to the next clip length, so leave headroom.
     return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.6 * 10) / 10 if likely else 0.0,
-            "minutes": round(minutes(engines, scenes, scenes * scene_seconds), 1)}
+            "minutes": round(minutes(engines, scenes, scenes * scene_seconds, crew, draw), 1)}
 
 
 def missing_keys(engines: dict) -> list[str]:
@@ -275,6 +300,7 @@ def missing_keys(engines: dict) -> list[str]:
 
 def public() -> dict:
     """The catalog as the web page needs it."""
+    from . import crew
     from .config import KEYS, has_key
 
     groups = {}
@@ -295,6 +321,8 @@ def public() -> dict:
         "engines": groups,
         "modes": MODES,
         "styles": {k: v[0] for k, v in STYLES.items()},
+        "designs": {k: list(v) for k, v in DESIGNS.items()},
+        "care": {k: {"label": v["label"], "blurb": v["blurb"], "cost": CARE[k]} for k, v in crew.CARE.items()},
         "narrators": {e: {v: t[0] for v, t in vs.items()} for e, vs in NARRATORS.items()},
         "length": [MIN_LENGTH, MAX_LENGTH],
         "paces": {k: v[0] for k, v in PACES.items()},

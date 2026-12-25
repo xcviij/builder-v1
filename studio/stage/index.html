@@ -7,7 +7,7 @@ window.studio = {
   open(w, h) { film = new Film(document.getElementById('c'), w, h); return film.info },
   load: spec => film.load(spec),
   sheet: spec => sheet(film, spec),
-  check: () => film.check(),
+  check: () => film.check(), controls: () => film.controls, noises: () => film.noises(),
   pack: (spec, fps, only) => pack(film, spec, fps, only), chunk,
   async frames(from, to, fps) { const out = []; for (let i = from; i < to; i++) { film.render(i / fps); out.push(await film.jpeg(.95)) } return out },
 }

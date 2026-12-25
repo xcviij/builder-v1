@@ -21,6 +21,7 @@ export function groom(o, c) {
   const [len0, vol0, grav, curl0, clump0, thousands] = STYLES[o.style] ?? STYLES.short, h = c.size, L = (o.length ?? len0) * h, vol = (o.volume ?? 1) * vol0 * h, curl = o.curl ?? curl0, clump = clamp(o.clump ?? clump0), r = rng(o.seed ?? 11), n = 16
   const solid = [...c.skin, ...c.body], sd = p => field(solid, p.x, p.y, p.z), grad = p => { const e = h * .012; return new V3(field(solid, p.x + e, p.y, p.z) - field(solid, p.x - e, p.y, p.z), field(solid, p.x, p.y + e, p.z) - field(solid, p.x, p.y - e, p.z), field(solid, p.x, p.y, p.z + e) - field(solid, p.x, p.y, p.z - e)).normalize() }
   const root = d => { const p = c.centre.clone().addScaledVector(d, h * 1.1); for (let i = 0; i < 24; i++) { const q = field(c.skin, p.x, p.y, p.z); if (q < h * .002) break; p.addScaledVector(d, -q * .9) } return p }
+  const under = p => c.hat && p.y - c.centre.y > h * (.1 + .2 * (p.z - c.centre.z) / h) // hair that a hat covers
   const part = (o.part ?? .25) * .5, tied = ['ponytail', 'pigtails', 'braids', 'bun'].includes(o.style), two = o.style === 'pigtails' || o.style === 'braids', y0 = c.centre.y, ear = h * .42
   const ties = !tied ? [] : two ? [1, -1].map(s => root(new V3(s * .86, o.tie ?? -.3, -.22).normalize()).add(new V3(s * h * .035, 0, 0))) : [root(new V3(0, o.tie ?? (o.style === 'bun' ? .8 : .42), -.8).normalize()).add(new V3(0, h * .02, -h * .045))]
   const facing = o.fringe ?? (tied || ['spiky', 'mohawk', 'afro', 'balding'].includes(o.style) ? 'none' : 'side'), brow = c.brow ?? y0
@@ -50,7 +51,7 @@ export function groom(o, c) {
     }
     return { pts, side }
   }
-  const guides = dirs.map(d => ({ d, ...path(d) }))
+  const guides = dirs.filter(d => !under(root(d))).map(d => ({ d, ...path(d) }))
   // Hair gathers into locks: tapered, slightly flattened bundles. Each has a solid core, so the head never shows through.
   const loose = !['crop', 'afro'].includes(o.style) && clump > .15, every = Math.max(1, Math.round(guides.length / (o.locks ?? (c.solid ? 64 : curl ? 150 : 120)))), locks = loose && !tied ? guides.filter((_, i) => i % every === 0) : guides
   const wide = h * (curl ? .046 : o.style === 'spiky' || o.style === 'wild' || o.style === 'mohawk' ? .062 : .074) * (o.lockSize ?? 1) * (c.solid ? 1.32 : 1), flat = curl ? .8 : c.solid ? .62 : .46
@@ -72,7 +73,7 @@ export function groom(o, c) {
   }
   let made = 0
   for (let tries = 0; !(c.solid && loose && !tied) && made < total && tries < total * 5; tries++) {
-    const y = r() * 2 - 1, a = r() * 6.28319, q = Math.sqrt(1 - y * y), d = new V3(Math.cos(a) * q, y, Math.sin(a) * q), s = scalp(d.x, d.y, d.z, o); if (s < -.02 + r() * .05) continue
+    const y = r() * 2 - 1, a = r() * 6.28319, q = Math.sqrt(1 - y * y), d = new V3(Math.cos(a) * q, y, Math.sin(a) * q), s = scalp(d.x, d.y, d.z, o); if (s < -.02 + r() * .05 || under(root(d))) continue
     const g = near(d); if (!g || g.pts.length < 2) continue; made++
     const start = root(d), off = start.clone().sub(g.pts[0]), stray = r() < .02 ? 1.6 : 1, tone = mix(.78, 1.2, r()) * (.9 + .2 * noise(g.d.x * 9, g.d.y * 9 + g.d.z * 5)), ph = r() * 6.28, cut = mix(.86, 1, r()), wig = h * .006 * stray, lay = r(), pts = [], bone = [], streaky = r() < (o.streak ? .3 : 0)
     const T = tails?.[g.side ?? 0], lock = Math.floor(r() * 3), own = Math.sqrt(r()), spin = r() * 6.283

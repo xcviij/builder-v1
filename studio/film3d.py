@@ -753,12 +753,20 @@ def grade(b):
 
 if __name__ == "__main__":
     job = json.loads(Path(sys.argv[sys.argv.index("--") + 1]).read_text())
+    if job.get("probe"):
+        say(card=device(bpy.context.scene))
+        sys.exit()
     t0 = time.time()
     b = Build(Pack(job["pack"]))
     card = settings(b, job["size"], job["samples"], job.get("blur", False))
     grade(b)
     b.scene.render.image_settings.file_format = "JPEG"
     say(built=round(time.time() - t0, 1), card=card, verts=sum(len(m.vertices) for m in bpy.data.meshes))
+    if job.get("blend"):
+        b.scene.frame_set(1)
+        b.step(0)
+        bpy.ops.file.pack_all()
+        bpy.ops.wm.save_as_mainfile(filepath=job["blend"], compress=True)
     for f in job["frames"]:
         t1 = time.time()
         b.scene.frame_set(f + 1)

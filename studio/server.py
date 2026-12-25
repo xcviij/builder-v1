@@ -1,6 +1,7 @@
 """The web app's API."""
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from contextlib import asynccontextmanager
@@ -12,11 +13,12 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import catalog, config, film, writing
+from . import blender, catalog, composer, config, crew, film, render3d, theatre, writing
 from .catalog import MOODS
 from .engines import cast_voice, recording
-from .pipeline import Studio, made_by_claude, quote, quote_retake
-from .store import Character, Kind, Project, Scene, Store, new_id
+from .engines import EngineError
+from .pipeline import Studio, draw_minutes, made_by_claude, needs_clip, quote, quote_retake
+from .store import Character, Holder, Kind, Project, Scene, Score, Store, new_id
 
 store = Store()
 studio = Studio(store)
@@ -44,6 +46,8 @@ async def local_only(request: Request, call_next):
     response = await call_next(request)
     if not request.url.path.startswith("/media/"):
         response.headers["Cache-Control"] = "no-cache"
+    if not request.url.path.startswith("/stage/"):
+        response.headers["Content-Security-Policy"] = "frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"
     return response
 
 
@@ -93,6 +97,24 @@ def view(p: Project) -> dict:
         for c, row in zip(p.characters, d["characters"]):  # who speaks for them, and where they appear
             row["speaks_as"] = cast_voice(p, p.engines["voice"], c)
             row["scenes"] = [i + 1 for i, s in enumerate(p.scenes) if c in p.cast(s)]
+        three = p.engines["image"] == "claude-3d"
+        d["three"] = three
+        if three:
+            for holder, row in [*zip(p.characters, d["characters"]), *zip(p.places, d["places"]), *zip(p.scenes, d["scenes"])]:
+                model = holder.model
+                row["built"] = bool(theatre.saved(p, model))
+                row["changed"] = bool(row["built"] and model.brief and model.brief != theatre.asked(p, holder))  # described differently since
+                if isinstance(holder, Scene):
+                    row["stale"] = bool(holder.take("clip")) and needs_clip(p, holder)  # its clip is out of date, and free to draw again
+                    row["render_minutes"] = round(draw_minutes(p, film.clip_seconds(p, holder)) or 0, 1)
+            d["part_prices"] = {k: round(v * catalog.CARE[p.care], 2) for k, v in (
+                ("character", catalog.IMAGES["claude-3d"]["portrait"]), ("place", catalog.IMAGES["claude-3d"]["place"]),
+                ("scene", catalog.IMAGES["claude-3d"]["flat"]), ("score", catalog.SCORE_COST))}
+        at, d["timing"] = 0.0, []  # when each scene starts, and how long it lasts
+        for s in p.scenes:
+            d["timing"].append([round(at, 2), round(film.scene_seconds(p, s), 2)])
+            at += film.scene_seconds(p, s)
+        d["seconds"], d["stems"] = round(at, 1), {k: v for k, v in film.STEMS.items() if (p.dir / f"stem-{k}.m4a").exists()}
         d["quote"] = quote(p)
     return d
 
@@ -128,15 +150,20 @@ class Shape(BaseModel):
     length: int = Field(30, ge=catalog.MIN_LENGTH, le=catalog.MAX_LENGTH)
     pace: str = "normal"
     voice_speed: float = Field(1.0, ge=0.7, le=1.3)
+    care: Literal["quick", "careful", "best"] = "careful"
+    renderer: Literal["quick", "film"] = "quick"
+    quality: Literal["draft", "good", "best"] = "good"
+    aspect: Literal["landscape", "portrait"] = "landscape"
+    resolution: Literal[720, 1080] = 720
 
 
 def price(body: Shape) -> dict:
     check_engines(body.engines)
     known(catalog.PACES, body.pace, "pace")
     own = body.verbatim and bool(body.idea.strip())
-    n, seconds = writing.shape(Project(id="", idea=body.idea.strip(), verbatim=own, length=body.length, pace=body.pace,
-                                       voice_speed=body.voice_speed, engines=body.engines))
-    return {**catalog.estimate_new(body.engines, n, seconds), "scenes": n, "seconds": round(n * seconds),
+    p = Project(id="", **{**body.model_dump(include=set(Shape.model_fields)), "idea": body.idea.strip(), "verbatim": own})
+    n, seconds = writing.shape(p)
+    return {**catalog.estimate_new(body.engines, n, seconds, body.care, draw_minutes(p, n * (seconds + film.FADE))), "scenes": n, "seconds": round(n * seconds),
             "missing": catalog.missing_keys(body.engines)}
 
 
@@ -151,8 +178,7 @@ class Create(Shape):
     idea: str = Field(min_length=3, max_length=12000)
     style: str = "storybook"
     look_notes: str = Field("", max_length=300)
-    aspect: Literal["landscape", "portrait"] = "landscape"
-    resolution: Literal[720, 1080] = 720
+    design: str = "film"
     tone: str = "auto"
     audience: str = "everyone"
     view: str = "narrator"
@@ -181,7 +207,7 @@ def list_projects():
 @app.post("/api/projects", status_code=201)
 def create(body: Create):
     check_engines(body.engines)
-    for options, value, what in ((catalog.STYLES, body.style, "style"), (catalog.PACES, body.pace, "pace"),
+    for options, value, what in ((catalog.STYLES, body.style, "style"), (catalog.DESIGNS, body.design, "design type"), (catalog.PACES, body.pace, "pace"),
                                  (catalog.TONES, body.tone, "tone"), (catalog.AUDIENCES, body.audience, "audience"),
                                  (catalog.VIEWS, body.view, "point of view"), (catalog.CAPTIONS, body.caption_style, "caption style")):
         known(options, value, what)
@@ -222,6 +248,13 @@ class ProjectPatch(BaseModel):
     voice_speed: float | None = Field(None, ge=0.7, le=1.3)
     narrator: str | None = None
     engines: dict[str, str] | None = None
+    style: str | None = None
+    design: str | None = None
+    care: Literal["quick", "careful", "best"] | None = None
+    renderer: Literal["quick", "film"] | None = None
+    quality: Literal["draft", "good", "best"] | None = None
+    resolution: Literal[720, 1080] | None = None
+    levels: dict[Literal["voice", "music", "effects", "places"], float] | None = None
 
 
 @app.patch("/api/projects/{pid}")
@@ -230,6 +263,9 @@ def patch_project(pid: str, body: ProjectPatch):
     idle(p)
     if body.mood is not None and body.mood not in MOODS:
         raise HTTPException(422, "Unknown mood.")
+    for options, value, what in ((catalog.STYLES, body.style, "style"), (catalog.DESIGNS, body.design, "design type")):
+        if value is not None:
+            known(options, value, what)
     chosen = check_engines(body.engines) if body.engines else p.engines
     narrator = body.narrator or p.narrator
     if narrator not in catalog.NARRATORS[chosen["voice"]]:
@@ -243,9 +279,11 @@ def patch_project(pid: str, body: ProjectPatch):
                 s.chosen.pop("voice", None)
         p.voice_speed = speed
         p.engines, p.narrator = dict(chosen), narrator
-        for k in ("title", "captions", "caption_style", "music", "sounds", "mood"):
+        for k in ("title", "captions", "caption_style", "music", "sounds", "mood", "style", "design", "care", "renderer", "quality", "resolution"):
             if getattr(body, k) is not None:
                 setattr(p, k, getattr(body, k))
+        if body.levels:
+            p.levels.update({k: min(2.0, max(0.0, v)) for k, v in body.levels.items()})
         if body.mood is not None:
             for c in p.chapters:
                 c.mood = body.mood
@@ -326,7 +364,9 @@ def patch_scene(pid: str, sid: str, body: ScenePatch):
             if value is None or value == getattr(s, field):
                 continue
             clip = s.take("clip")
-            if field == "motion" and made_by_claude(p, s.take("image")):
+            if theatre.saved(p, s.take("image")):
+                kinds = ["voice"] if field == "narration" else []  # Claude's scene stays until someone asks for a new one, and is drawn again by itself
+            elif field == "motion" and made_by_claude(p, s.take("image")):
                 kinds = ["image", "clip"]  # Claude's drawing includes the acting
             elif clip and field == "motion" and clip.engine == "motion":
                 kinds = []  # camera moves don't read this text
@@ -426,8 +466,10 @@ def retake(pid: str, sid: str, body: Retake):
     p = project(pid)
     idle(p)
     s = scene(p, sid)
-    if body.kind == "portrait":
-        raise HTTPException(422, "Portraits belong to characters.")
+    if body.kind not in ("image", "clip", "voice"):
+        raise HTTPException(422, "That does not belong to a scene.")
+    if s.locked:
+        raise HTTPException(409, "This scene is locked. Unlock it to change it.")
     check_retake(p, body.kind, body.engine)
     key = catalog.GROUPS["video" if body.kind == "clip" else body.kind][body.engine].get("key")
     if key and not config.has_key(key):
@@ -542,7 +584,7 @@ def patch_character(pid: str, cid: str, body: CharacterIn):
     with store.lock:
         mine = [s for s in p.scenes if c in p.cast(s)]
         before, old = recordings(p), c.name
-        if body.look != c.look:
+        if body.look != c.look and not theatre.saved(p, c.model):  # a 3D model stays until someone asks for a new one
             c.chosen.pop("portrait", None)
         c.name, c.look, c.noun, c.kind, c.voice = body.name, body.look, body.noun, body.kind, body.voice
         if old != c.name:  # follow the new name everywhere the story uses it
@@ -628,12 +670,238 @@ def captions_file(pid: str):
 def media_file(pid: str, name: str, download: bool = False):
     p = project(pid)
     path = p.dir / name
-    if not re.fullmatch(r"(image|clip|voice|film|portrait)-[0-9a-f]{12}\.(jpg|mp4|wav)", name) or not path.is_file():
+    if not re.fullmatch(r"(image|clip|voice|film|portrait|set|score)-[0-9a-f]{12}\.(jpg|mp4|wav)|(stem|look)-[a-z0-9]+\.(m4a|jpg)|scene-\d+\.blend", name) or not path.is_file():
         raise HTTPException(404, "File not found.")
     if download:
         title = re.sub(r"[^\w \-]", "", p.title).strip() or "film"
         return FileResponse(path, filename=f"{title}{path.suffix}")
-    return FileResponse(path, headers={"Cache-Control": "private, max-age=31536000, immutable"})
+    # These are rewritten under the same name, so the browser has to ask whether they changed.
+    fixed = name.startswith(("clip", "voice", "film", "portrait")) and name.endswith(("mp4", "wav"))
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=31536000, immutable" if fixed else "private, no-cache"})
+
+
+@app.get("/media/{pid}/crew/{name}")
+def crew_file(pid: str, name: str):
+    path = project(pid).dir / "crew" / name
+    if not re.fullmatch(r"[0-9a-f]{12}\.(jpg|js)", name) or not path.is_file():
+        raise HTTPException(404, "File not found.")
+    return FileResponse(path, media_type="image/jpeg" if name.endswith("jpg") else "text/plain; charset=utf-8")
+
+
+# ---------------------------------------------------------------- every part of a film on its own
+
+PARTS = {"character": "Character", "place": "Place", "scene": "Scene", "score": "Music"}
+
+
+def part(p: Project, kind: str, id_: str) -> Holder:
+    if kind == "score":
+        return p.score
+    found = next((x for x in {"character": p.characters, "place": p.places, "scene": p.scenes}.get(kind, []) if x.id == id_), None)
+    if not found:
+        raise HTTPException(404, "That part no longer exists.")
+    return found
+
+
+def named(p: Project, x: Holder) -> str:
+    return "The music" if isinstance(x, Score) else f"Scene {p.scenes.index(x) + 1}" if isinstance(x, Scene) else x.name
+
+
+def open_part(pid: str, kind: str, id_: str) -> tuple[Project, Holder]:
+    """A part that may be changed now."""
+    p = project(pid)
+    idle(p)
+    x = part(p, kind, id_)
+    if x.locked:
+        raise HTTPException(409, f"{named(p, x)} is locked. Unlock it to change it.")
+    return p, x
+
+
+def _data(p: Project, x: Holder) -> dict:
+    take = x.model
+    path = (p.dir / take.file).with_suffix(".json") if take else None
+    return json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
+
+
+@app.get("/api/projects/{pid}/parts/{kind}/{id_}")
+def get_part(pid: str, kind: str, id_: str):
+    """Everything there is to see and change about one part."""
+    p = project(pid)
+    x = part(p, kind, id_)
+    d, take = _data(p, x), x.model
+    code = json.dumps(d["score"], ensure_ascii=False, indent=1) if "score" in d else d.get("code", "")
+    return {"kind": kind, "id": id_, "name": named(p, x), "locked": x.locked, "code": code, "controls": d.get("controls", []), "tweaks": x.tweaks,
+            "faults": d.get("faults", []), "facts": d.get("facts", []), "shots": d.get("shots", []), "noises": d.get("noises", []),
+            "issues": take.issues if take else [], "good": take.good if take else [], "take": take.id if take else "", "file": take.file if take else "",
+            "versions": [t.model_dump(include={"id", "file", "cost", "by_hand", "created", "issues"}) for t in x.takes if t.kind == x.model_kind]}
+
+
+@app.get("/api/projects/{pid}/parts/{kind}/{id_}/stage")
+def part_stage(pid: str, kind: str, id_: str):
+    """What the live 3D view needs. It runs in a frame that can reach nothing else."""
+    p = project(pid)
+    x = part(p, kind, id_)
+    if kind == "score" or not theatre.saved(p, x.model):
+        raise HTTPException(404, "This part has not been built in 3D.")
+    try:
+        return theatre.stage(p, x)
+    except (EngineError, OSError, KeyError) as e:
+        raise HTTPException(409, f"This part cannot be shown live: {e}") from e
+
+
+class PartPatch(BaseModel):
+    locked: bool | None = None
+    tweaks: dict[str, float | str | None] | None = None  # a setting set to nothing goes back to how it was made
+    wish: str | None = Field(None, max_length=600)
+
+
+@app.patch("/api/projects/{pid}/parts/{kind}/{id_}")
+def patch_part(pid: str, kind: str, id_: str, body: PartPatch):
+    p = project(pid)
+    x = part(p, kind, id_)
+    if body.locked is not None:
+        with store.lock:
+            x.locked = body.locked
+            store.save(p)
+    if body.wish is not None and isinstance(x, Score):
+        with store.lock:
+            x.wish = body.wish
+            store.save(p)
+    if body.tweaks is not None:
+        p, x = open_part(pid, kind, id_)
+        if not theatre.saved(p, x.model):
+            raise HTTPException(409, "This part has no settings yet.")
+        controls = {c["id"]: c for c in _data(p, x).get("controls", [])}
+        with store.lock:
+            for k, v in body.tweaks.items():
+                c = controls.get(k)
+                if v is None or not c:
+                    x.model.tweaks.pop(k, None)
+                elif c["kind"] == "number" and isinstance(v, (int, float)):
+                    x.model.tweaks[k] = min(max(float(v), c["min"]), c["max"])
+                elif c["kind"] == "color" and re.fullmatch(r"#[0-9a-fA-F]{6}", str(v)) or c["kind"] == "choice" and v in c["options"]:
+                    x.model.tweaks[k] = v
+            p.outdated = p.outdated or bool(p.film)
+            store.save(p)
+        studio.start(p, studio.change(f"Drawing {named(p, x)} with your settings", lambda p, stop: theatre.redraw(p, x, stop)))
+    return view(p)
+
+
+class Make(Approve):
+    note: str = Field("", max_length=1500)
+
+
+@app.post("/api/projects/{pid}/parts/{kind}/{id_}/make")
+def make_part(pid: str, kind: str, id_: str, body: Make):
+    """Ask Claude's crew for a new version. The note says what should change. Without one they start over."""
+    p, x = open_part(pid, kind, id_)
+    if not config.has_key("anthropic"):
+        raise HTTPException(409, "Add your Anthropic key in Settings first.")
+    approve(p, body.approve)
+    note, name = body.note, named(p, x)
+    work = {"character": lambda p, stop: studio.draw(p, x, "claude-3d", stop, note), "place": lambda p, stop: studio.construct(p, x, stop, note),
+            "scene": lambda p, stop: studio.make(p, x, "image", "claude-3d", stop, note), "score": lambda p, stop: studio.compose(p, stop, note)}[kind]
+    if not studio.start(p, studio.change(f"Claude's crew is working on {name[0].lower() + name[1:] if kind in ('score', 'scene') else name}", work)):
+        raise HTTPException(409, "This film is already being made.")
+    return view(p)
+
+
+class Code(BaseModel):
+    code: str = Field(min_length=10, max_length=200_000)
+
+
+@app.post("/api/projects/{pid}/parts/{kind}/{id_}/code")
+def code_part(pid: str, kind: str, id_: str, body: Code):
+    """Your own edit of the program or score. It becomes a new version if it runs."""
+    p, x = open_part(pid, kind, id_)
+    if kind == "scene" and not theatre.saved(p, x.model):
+        raise HTTPException(409, "Let Claude direct this scene once before editing its code.")
+    studio.start(p, studio.change(f"Trying your code for {named(p, x)}", lambda p, stop: studio.by_hand(p, x, body.code, stop)))
+    return view(p)
+
+
+@app.post("/api/projects/{pid}/parts/{kind}/{id_}/choose")
+def choose_part(pid: str, kind: str, id_: str, body: Choose):
+    p, x = open_part(pid, kind, id_)
+    t = next((t for t in x.takes if t.id == body.take), None)
+    if not t:
+        raise HTTPException(404, "That version no longer exists.")
+    with store.lock:
+        x.choose(t)
+        p.outdated = p.outdated or bool(p.film)
+        store.save(p)
+    return view(p)
+
+
+@app.post("/api/projects/{pid}/scenes/{sid}/look")
+def film_look(pid: str, sid: str):
+    """One picture of a scene from the film renderer, to see the final light before rendering all of it."""
+    p = project(pid)
+    idle(p)
+    s = scene(p, sid)
+    if not theatre.saved(p, s.take("image")):
+        raise HTTPException(409, "This scene has not been built in 3D.")
+
+    def work(p: Project, stop) -> None:
+        studio.fetch_blender(p, stop)
+        theatre.film_still(p, s, p.dir / f"look-{s.id}.jpg", stop)
+    studio.start(p, studio.change("Rendering one picture with Blender", work))
+    return view(p)
+
+
+@app.post("/api/projects/{pid}/scenes/{sid}/blend")
+def blend(pid: str, sid: str):
+    """Save a scene as a Blender file."""
+    p = project(pid)
+    idle(p)
+    s = scene(p, sid)
+    if not theatre.saved(p, s.take("image")):
+        raise HTTPException(409, "This scene has not been built in 3D.")
+
+    def work(p: Project, stop) -> None:
+        studio.fetch_blender(p, stop)
+        theatre.export(p, s, p.dir / f"scene-{p.scenes.index(s) + 1}.blend", stop)
+    studio.start(p, studio.change("Saving the scene for Blender", work))
+    return view(p)
+
+
+@app.post("/api/projects/{pid}/scenes/{sid}/render")
+def render_scene(pid: str, sid: str):
+    """Draw one scene's clip again on this computer. Free."""
+    p = project(pid)
+    idle(p)
+    s = scene(p, sid)
+    if not theatre.saved(p, s.take("image")):
+        raise HTTPException(409, "This scene has not been built in 3D.")
+    studio.start(p, studio.retake(s, "clip", "claude-motion"))
+    return view(p)
+
+
+@app.get("/api/projects/{pid}/crew")
+def crew_log(pid: str, work: str = ""):
+    return crew.read_log(project(pid).dir, work)
+
+
+@app.get("/api/renderer")
+def renderer():
+    """What this computer can do."""
+    ready = bool(blender.find())
+    return {"browser": render3d.ready(), "blender": ready, "possible": blender.available(), "card": blender.card() if ready else "",
+            "quality": {k: {"label": v["label"], "blurb": v["blurb"]} for k, v in blender.QUALITY.items()}}
+
+
+STAGE_FILES = {n for n in render3d.FILES if n} | {"viewer.html", "viewer.js"}
+
+
+@app.get("/stage/{name}")
+def stage_file(name: str, request: Request):
+    """The building kit for the live 3D view. The frame it runs in has no origin, no network and no way out."""
+    if name not in STAGE_FILES:
+        raise HTTPException(404, "File not found.")
+    here = f"{request.headers.get('host', '')}/stage/"
+    rules = (f"default-src 'none'; script-src 'self' {here} 'unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; connect-src 'none'; "
+             "form-action 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; frame-ancestors 'self'; sandbox allow-scripts")
+    kind = "text/html" if name.endswith("html") else "text/javascript"
+    return FileResponse(render3d.STAGE / name, media_type=kind, headers={"Access-Control-Allow-Origin": "*", "Content-Security-Policy": rules, "Cross-Origin-Resource-Policy": "cross-origin"})
 
 
 app.mount("/fonts", StaticFiles(directory=config.PACKAGE / "fonts"), name="fonts")

@@ -260,29 +260,37 @@ const set = (m, solid = true) => { m.traverse?.(x => { if (x.isMesh) { x.castSha
 const place = (m, o) => { if (o?.at) m.position.set(...o.at); if (o?.rot) m.rotation.set(...o.rot.map(x => x * rad)); return m }
 // Every setting a person can have, for sliders: [setting, name, group, lowest, highest] or [setting, name, group, choices] or [setting, name, group] for a color.
 const SETTINGS = [
-  ['age', 'Age', 'Body', CHOICES.age], ['build', 'Build', 'Body', .75, 1.5], ['shoulders', 'Shoulders', 'Body', .8, 1.35], ['hips', 'Hips', 'Body', .8, 1.35], ['belly', 'Belly', 'Body', 0, 1], ['skin', 'Skin', 'Body'],
+  ['age', 'Age', 'Body', CHOICES.age], ['height', 'Height in metres', 'Body', .4, 2.4], ['build', 'Build', 'Body', .75, 1.5], ['shoulders', 'Shoulders', 'Body', .8, 1.35], ['hips', 'Hips', 'Body', .8, 1.35], ['belly', 'Belly', 'Body', 0, 1], ['skin', 'Skin', 'Body'],
   ['head.size', 'Head size', 'Head', .8, 1.3], ['head.width', 'Head width', 'Head', .85, 1.18], ['head.jaw', 'Jaw', 'Head', .75, 1.3], ['head.chin', 'Chin', 'Head', .6, 1.6], ['head.cheeks', 'Cheeks', 'Head', .5, 1.5], ['ears.size', 'Ears', 'Head', .6, 1.7], ['blush', 'Blush', 'Head', 0, 1], ['freckles', 'Freckles', 'Head', 0, 1],
   ['nose.size', 'Nose size', 'Face', .5, 1.8], ['nose.width', 'Nose width', 'Face', .7, 1.6], ['eyes.color', 'Eye color', 'Face'], ['eyes.size', 'Eye size', 'Face', .7, 1.35], ['eyes.apart', 'Eye distance', 'Face', .85, 1.2], ['eyes.lashes', 'Lashes', 'Face', 0, 1], ['brows.thick', 'Brows', 'Face', .4, 2], ['mouth.size', 'Mouth width', 'Face', .7, 1.4], ['mouth.lips', 'Lips', 'Face', .3, 1.8],
   ['hair.style', 'Hairstyle', 'Hair', CHOICES.hair], ['hair.color', 'Hair color', 'Hair'], ['hair.length', 'Hair length', 'Hair', .1, 2.6], ['hair.volume', 'Volume', 'Hair', .4, 2.4], ['hair.curl', 'Curl', 'Hair', 0, 1.6], ['hair.fringe', 'Fringe', 'Hair', CHOICES.fringe],
   ['top.kind', 'Top', 'Clothes', CHOICES.top], ['top.color', 'Top color', 'Clothes'], ['bottom.kind', 'Bottom', 'Clothes', CHOICES.bottom], ['bottom.color', 'Bottom color', 'Clothes'], ['shoes.kind', 'Shoes', 'Clothes', CHOICES.shoes], ['shoes.color', 'Shoe color', 'Clothes'],
 ]
 const BEAST = [
-  ['species', 'Species', 'Body', ANIMAL_CHOICES.species], ['coat', 'Coat', 'Body', ANIMAL_CHOICES.coat], ['color', 'Color', 'Body'], ['belly', 'Belly color', 'Body'], ['accent', 'Accent', 'Body'], ['build', 'Build', 'Body', .7, 1.5], ['tummy', 'Tummy', 'Body', .8, 1.5], ['legs', 'Legs', 'Body', .6, 1.5], ['fluff', 'Fluff', 'Body', .3, 2.5],
+  ['species', 'Species', 'Body', ANIMAL_CHOICES.species], ['coat', 'Coat', 'Body', ANIMAL_CHOICES.coat], ['height', 'Height in metres', 'Body', .25, 3], ['color', 'Color', 'Body'], ['belly', 'Belly color', 'Body'], ['accent', 'Accent', 'Body'], ['build', 'Build', 'Body', .7, 1.5], ['tummy', 'Tummy', 'Body', .8, 1.5], ['legs', 'Legs', 'Body', .6, 1.5], ['fluff', 'Fluff', 'Body', .3, 2.5],
   ['head.size', 'Head size', 'Head', .75, 1.35], ['head.cheeks', 'Cheeks', 'Head', .6, 1.4], ['muzzle.length', 'Muzzle length', 'Head', .1, 1.1], ['muzzle.width', 'Muzzle width', 'Head', .5, 1.6], ['ears.kind', 'Ears', 'Head', ANIMAL_CHOICES.ears], ['ears.size', 'Ear size', 'Head', .5, 1.8],
   ['eyes.color', 'Eye color', 'Face'], ['eyes.size', 'Eye size', 'Face', .7, 1.6], ['eyes.apart', 'Eye distance', 'Face', .8, 1.4], ['eyes.lashes', 'Lashes', 'Face', 0, 1], ['nose.size', 'Nose', 'Face', 0, 2.4], ['mouth.size', 'Mouth', 'Face', .6, 1.9], ['tail.kind', 'Tail', 'Body', ANIMAL_CHOICES.tail], ['tail.length', 'Tail length', 'Body', .3, 1.6],
 ]
 const dig = (o, path) => path.split('.').reduce((a, k) => a?.[k], o)
+// time of day -> top, horizon, ground, sun, sunlight, height, side, fill, fog, exposure, rim, rim strength, stars
+export const SKIES = {
+  dawn: ['#6f8fc4', '#ffd0a8', '#8a7a78', '#ffc995', 2.6, 14, -50, .9, .012, 1.05, '#ffd9b8', .45, 0], day: ['#3f86d6', '#cfe6f5', '#8f9a7c', '#fff1d6', 3.4, 48, 40, 1, .006, 1, '#cfe4ff', .3, 0],
+  golden: ['#4a86d0', '#ffe6c4', '#978a76', '#ffc684', 3.8, 22, 52, .85, .007, 1, '#ffd7a6', .5, 0], sunset: ['#4a4f8f', '#ff9d73', '#6e5a68', '#ff9352', 3, 9, -40, .8, .013, 1.08, '#ff9f7a', .55, 0],
+  dusk: ['#232c5c', '#c97a94', '#4b4560', '#a99cff', 1.5, 24, 60, .8, .016, 1.25, '#a48cff', .6, .5], night: ['#0a1030', '#2b4475', '#1b2440', '#9dbcff', 1.6, 42, -45, .6, .016, 1.4, '#7ea4ff', .65, 1],
+  overcast: ['#a9b6c2', '#dbe1e4', '#8a8f8c', '#eef2f5', 1.3, 60, 20, 1.35, .02, 1.02, '#dfe8ee', .25, 0], storm: ['#3a4452', '#7c8894', '#474d50', '#c6d3e0', 1, 50, 30, 1, .03, 1.15, '#a8bccd', .4, 0],
+}
+
 export function makeKit(tweaks = {}) {
   const controls = [], control = c => { if (!controls.some(x => x.id === c.id)) controls.push(c); return tweaks[c.id] ?? c.value }
   const adjustable = (make, settings, o) => {
     const deep = {}; for (const [id, v] of Object.entries(tweaks)) if (settings.some(s => s[0] === id)) id.split('.').reduce((a, key, i, all) => i === all.length - 1 ? a[key] = v : a[key] ??= {}, deep)
     const def = make(o, deep)
-    for (const [id, name, group, a, b] of settings) { const many = Array.isArray(a), value = dig(def.settings, id) ?? (many ? a[0] : a === undefined ? '#888888' : 1); control({ id, name, group, kind: many ? 'choice' : a === undefined ? 'color' : 'number', value, ...(many ? { options: a } : { min: a, max: b }) }) }
+    for (const [id, name, group, a, b] of settings) { const many = Array.isArray(a), value = dig(def.settings, id) ?? (id === 'height' ? def.height : undefined) ?? (many ? a[0] : a === undefined ? '#888888' : 1); control({ id, name, group, kind: many ? 'choice' : a === undefined ? 'color' : 'number', value, ...(many ? { options: a } : { min: a, max: b }) }) }
     return def
   }
   const updates = [], group = new THREE.Group()
   const k = {
-    controls,
+    controls, control_: control,
     /** Named settings the maker of the film can move: k.control('Tree height', 4, 1, 8), k.tint('Door', '#a33'), k.choose('Weather', 'rain', ['rain', 'snow']). */
     control: (name, value, min = 0, max = 1, group = 'Settings') => control({ id: name, name, group, kind: 'number', value, min, max }), tint: (name, value, group = 'Colors') => control({ id: name, name, group, kind: 'color', value }), choose: (name, value, options, group = 'Settings') => control({ id: name, name, group, kind: 'choice', value, options }),
     /** An adjustable person: see the list of settings. */
@@ -325,7 +333,7 @@ export function makeKit(tweaks = {}) {
       const g = new THREE.PlaneGeometry(size, size, detail, detail).rotateX(-Math.PI / 2), p = g.attributes.position, c = new Float32Array(p.count * 3), q = new Color()
       for (let i = 0; i < p.count; i++) { const u = p.getX(i) / size * 2, v = p.getZ(i) / size * 2, x = Math.sign(u) * Math.abs(u) ** 1.6 * size / 2, z = Math.sign(v) * Math.abs(v) ** 1.6 * size / 2, y = height(x, z); p.setXYZ(i, x, Number.isFinite(y) ? y : 0, z); q.set(typeof color === 'function' ? color(x, z, y) : color); c.set([q.r, q.g, q.b], i * 3) }
       g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals()
-      k.ground = height; const m = k.mesh(g, mat('#ffffff', kind, { vertexColors: true })); m.castShadow = false; return k.add(m)
+      k.ground = k.earth = height; k.surface = kind; const m = k.mesh(g, mat('#ffffff', kind, { vertexColors: true })); m.castShadow = false; return k.add(m)
     },
     /** A walkable surface above the ground: a bridge, porch or stage. */
     deck({ at = [0, 0], size = [1, 1], turn = 0, y = .3 }) {
@@ -381,6 +389,7 @@ export function makeKit(tweaks = {}) {
       g.add(k.ball(height * .065, mat(center, 'fur'), { at: [0, height * 1.03, 0] })); return g
     },
     water({ level = 0, size = 120, color = '#2f7f93', deep = '#123c52', waves = 1, at = [0, 0] } = {}) {
+      (k.waters ??= []).push({ level, size, at })
       const g = new THREE.PlaneGeometry(size, size, 1, 1).rotateX(-Math.PI / 2), m = new THREE.MeshStandardMaterial({ color, roughness: .12, metalness: .1, transparent: true, opacity: .94 })
       m.onBeforeCompile = s => { s.uniforms.uT = time; s.uniforms.uDeep = { value: new Color(deep) }; s.uniforms.uW = { value: waves }
         s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvW=(modelMatrix*vec4(position,1.)).xyz;')
@@ -412,7 +421,13 @@ float fz=pow(1.-saturate(dot(normalize(vViewPosition),normal)),4.);diffuseColor.
       k.ground = () => 0; k.inside = { w, d, h, light, window: win }; return k.add(g)
     },
     /** time: dawn, day, golden, sunset, dusk, night, overcast. Any field can be overridden. */
-    sky(o = {}) { k.sky_ = { time: 'day', ...(typeof o === 'string' ? { time: o } : o) } },
+    sky(o = {}) {
+      const s = { time: 'day', ...(typeof o === 'string' ? { time: o } : o) }, set = (id, name, key, value, min, max) => { const v = control({ id: 'light.' + id, name, group: 'Light', kind: 'number', value: +value.toFixed(3), min, max }); if ('light.' + id in tweaks) s[key] = v }
+      const was = s.time; s.time = control({ id: 'light.time', name: 'Time of day', group: 'Light', kind: 'choice', value: was, options: ['dawn', 'day', 'golden', 'sunset', 'dusk', 'night', 'overcast', 'storm'] }); if (s.time !== was) for (const key of ['top', 'horizon', 'ground', 'sun', 'power', 'height', 'fill', 'fog', 'exposure', 'stars']) delete s[key]
+      const d = SKIES[s.time] ?? SKIES.day
+      set('side', 'Sun direction', 'side', s.side ?? d[6], -180, 180); set('height', 'Sun height', 'height', s.height ?? d[5], 2, 85); set('power', 'Sunlight', 'power', s.power ?? d[4], 0, 7); set('fill', 'Light in the shadows', 'fill', s.fill ?? d[7], .2, 2.2); set('exposure', 'Brightness', 'exposure', s.exposure ?? d[9], .5, 2); set('fog', 'Mist', 'fog', s.fog ?? d[8], 0, .05); set('clouds', 'Clouds', 'clouds', s.clouds ?? .5, 0, 1)
+      k.sky_ = s
+    },
   }
   return k
 }

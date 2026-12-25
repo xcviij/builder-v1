@@ -271,7 +271,12 @@ def work(job: dict) -> None:
                 for i, data in enumerate(pictures):
                     files.append(str(Path(job["folder"]) / f"{i:02}.jpg"))
                     Path(files[-1]).write_bytes(base64.b64decode(data))
-                say(files=files, notes=call("() => studio.check()") if job.get("check") else [], gpu=gpu)
+                say(files=files, notes=call("() => studio.check()") if job.get("check") else [], controls=call("() => studio.controls()") if job.get("controls") else None,
+                    noises=call("() => studio.noises()") if job.get("noises") else None, gpu=gpu)
+                return
+            if job["kind"] == "noises":
+                call("s => studio.load(s)", spec)
+                say(files=[], notes=[], noises=call("() => studio.noises()"), controls=call("() => studio.controls()"), gpu=gpu)
                 return
             if job["kind"] == "pack":
                 made = call("a => studio.pack(...a)", [spec, job["fps"], job.get("times")])

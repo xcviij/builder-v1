@@ -10,13 +10,13 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, Field
 
 from . import config
 
-Kind = Literal["image", "clip", "voice", "portrait"]
+Kind = Literal["image", "clip", "voice", "portrait", "set", "score"]
 
 
 class Take(BaseModel):
@@ -30,12 +30,29 @@ class Take(BaseModel):
     note: str = ""
     source: str = ""  # for clips: the image take it was made from
     segments: list[tuple[float, float, str]] = Field(default_factory=list)  # for voices: start, length, words
+    tweaks: dict[str, float | str] = Field(default_factory=dict)  # sliders and colors someone changed by hand
+    brief: str = ""  # a fingerprint of the description it was made from
+    made_from: str = ""  # a fingerprint of the parts it was rendered from
+    issues: list[str] = Field(default_factory=list)  # what the crew knows is still not right
+    good: list[str] = Field(default_factory=list)  # what the crew found works well
+    by_hand: bool = False
+    created: float = Field(default_factory=time.time)
 
 
 class Holder(BaseModel):
-    """Anything that collects takes: a scene, or a character with portraits."""
+    """Anything that collects versions: a scene, a character, a place or the music."""
+    model_kind: ClassVar[str] = "image"  # the kind of version that a program and sliders belong to
     takes: list[Take] = Field(default_factory=list)
     chosen: dict[str, str] = Field(default_factory=dict)  # kind -> take id
+    locked: bool = False  # nothing changes it until it is unlocked
+
+    @property
+    def model(self) -> Take | None:
+        return self.take(self.model_kind)
+
+    @property
+    def tweaks(self) -> dict:
+        return self.model.tweaks if self.model else {}
 
     def take(self, kind: str) -> Take | None:
         tid = self.chosen.get(kind)
@@ -68,6 +85,7 @@ class Scene(Holder):
 
 
 class Character(Holder):
+    model_kind: ClassVar[str] = "portrait"
     id: str = Field(default_factory=lambda: new_id())
     name: str
     look: str
@@ -76,9 +94,17 @@ class Character(Holder):
     voice: str = ""     # empty means pick one automatically
 
 
-class Place(BaseModel):
+class Place(Holder):
+    model_kind: ClassVar[str] = "set"
+    id: str = Field(default_factory=lambda: new_id())
     name: str
     look: str
+
+
+class Score(Holder):
+    model_kind: ClassVar[str] = "score"
+    id: str = "score"
+    wish: str = ""  # what the music should be like, in the person's words
 
 
 class Chapter(BaseModel):
@@ -94,6 +120,10 @@ class Project(BaseModel):
     verbatim: bool = False
     title: str = "Untitled"
     style: str = "storybook"
+    design: str = "film"  # what characters and places are made of, for 3D films
+    care: str = "careful"  # how thorough Claude's crew is
+    renderer: Literal["quick", "film"] = "quick"  # quick draws in a browser, film uses Blender
+    quality: Literal["draft", "good", "best"] = "good"
     aspect: Literal["landscape", "portrait"] = "landscape"
     length: int = 30
     engines: dict[str, str]
@@ -115,12 +145,15 @@ class Project(BaseModel):
     mood: str = "calm"  # used when there are no chapters
     characters: list[Character] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
+    score: Score = Field(default_factory=lambda: Score())
+    levels: dict[str, float] = Field(default_factory=dict)  # voice, music, effects, places: 1 is normal
     chapters: list[Chapter] = Field(default_factory=list)
     planned: bool = False  # cast, places and chapters exist
     written: bool = False  # every scene exists
     scenes: list[Scene] = Field(default_factory=list)
     status: str = "queued"  # queued running review ready error cancelled
     step: str = ""
+    detail: str = ""  # how far a long part of the step is
     progress: float = 0.0
     error: str = ""
     warnings: list[str] = Field(default_factory=list)

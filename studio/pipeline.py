@@ -12,12 +12,13 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from . import catalog, drawing, engines, film, motion, theatre, writing
+from . import blender, catalog, composer, drawing, engines, film, motion, theatre, writing
 from .engines import Cancelled, EngineError
-from .store import Character, Project, Scene, Store, Take, new_id
+from .render3d import RenderError
+from .store import Character, Holder, Place, Project, Scene, Score, Store, Take, new_id
 
 # How much of the progress bar each step takes.
-STEPS = [("script", 0.0, .08), ("cast", .08, .14), ("voice", .14, .24), ("image", .24, .62), ("clip", .62, .86), ("film", .86, 1.0)]
+STEPS = [("script", 0.0, .06), ("cast", .06, .2), ("place", .2, .3), ("voice", .3, .34), ("image", .34, .62), ("music", .62, .66), ("clip", .66, .9), ("film", .9, 1.0)]
 
 
 class Spend:
@@ -62,8 +63,24 @@ def missing_portraits(p: Project) -> list[Character]:
     return [c for c in p.characters if not (crew.saved(p, c.take("portrait")) if crew else c.take("portrait")) and (not p.written or any(c in p.cast(s) for s in waiting))]
 
 
+def missing_places(p: Project) -> list[Place]:
+    """The sets that Claude still has to build, for scenes that are not made yet."""
+    if p.engines["image"] != "claude-3d":
+        return []
+    needed = [theatre.place_of(p, s) for s in p.scenes if not s.take("image")]
+    return [x for x in p.places if any(x is n for n in needed) and not theatre.saved(p, x.take("set"))]
+
+
+def needs_score(p: Project) -> bool:
+    return p.music and p.engines["image"] == "claude-3d" and p.engines["writer"] == "claude" and not p.score.take("score")
+
+
 def needs_clip(p: Project, s: Scene) -> bool:
     c = s.take("clip")
+    if c and s.locked:
+        return False
+    if c and c.engine == "claude-motion" and c.made_from:  # anything it is made from may have changed
+        return c.made_from != theatre.stamp(p, s)
     return not c or (c.engine in ("motion", "claude-motion") and abs(c.duration - film.clip_seconds(p, s)) > .1)
 
 
@@ -72,7 +89,7 @@ def quote(p: Project) -> dict:
     e = p.engines
     if not p.written:
         n, seconds = writing.shape(p)
-        return catalog.estimate_new(e, n, seconds)
+        return catalog.estimate_new(e, n, seconds, p.care, draw_minutes(p, n * (seconds + film.FADE)))
     likely, pictures, seconds, drawing_time = 0.0, 0, 0.0, 0.0
     for s in p.scenes:
         needed = film.clip_seconds(p, s)
@@ -80,19 +97,30 @@ def quote(p: Project) -> dict:
         if not s.take("voice"):
             likely += catalog.voice_cost(e["voice"], engines.spoken(p, s.narration))
         if not s.take("image"):
-            likely += catalog.image_cost(e["image"])
+            likely += catalog.crew_cost(e["image"], "flat", p.care)
             pictures += 1
         if needs_clip(p, s):
-            drawing_time += catalog.clip_minutes(e, needed)
+            drawing_time += draw_minutes(p, needed) or catalog.clip_minutes(e, needed)
             if not s.take("clip"):
                 likely += clip_cost(p, s, e["video"])
-    portraits = len(missing_portraits(p))
-    likely += portraits * catalog.portrait_cost(e["image"])
-    if place := catalog.IMAGES[e["image"]].get("place"):
-        likely += place * len({s.place or s.id for s in p.scenes if not s.take("image") and not CREWS[e["image"]].has_place(p, s)})
-    minutes = ((pictures + portraits) * catalog.IMAGES[e["image"]].get("minutes", .08)
+    portraits, places = len(missing_portraits(p)), 0
+    likely += portraits * catalog.crew_cost(e["image"], "portrait", p.care)
+    if "place" in catalog.IMAGES[e["image"]]:
+        places = len({s.place or s.id for s in p.scenes if not s.take("image") and not CREWS[e["image"]].has_place(p, s)})
+        likely += places * catalog.crew_cost(e["image"], "place", p.care)
+    if needs_score(p):
+        likely += catalog.SCORE_COST * catalog.CARE[p.care]
+    crew = catalog.CARE[p.care] if e["image"] == "claude-3d" else 1
+    minutes = ((pictures + portraits + places * (e["image"] == "claude-3d")) * catalog.IMAGES[e["image"]].get("minutes", .08) * crew
                + drawing_time + .3 + seconds / 60 * .7)
     return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.3 * 100) / 100, "minutes": round(minutes, 1)}
+
+
+def draw_minutes(p: Project, seconds: float) -> float | None:
+    """How long drawing 3D clips takes on this computer. None for films made another way."""
+    if p.engines["image"] != "claude-3d":
+        return None
+    return blender.minutes(seconds, p.size, p.quality) if p.renderer == "film" else catalog.clip_minutes(p.engines, seconds)
 
 
 def clip_cost(p: Project, s: Scene, engine: str, fresh: bool = False) -> float:
@@ -106,8 +134,8 @@ def clip_cost(p: Project, s: Scene, engine: str, fresh: bool = False) -> float:
 
 def quote_retake(p: Project, s: Scene, kind: str, engine: str) -> float:
     if kind == "image":
-        place = catalog.IMAGES[engine].get("place", 0.0)
-        return catalog.image_cost(engine) + (0.0 if not place or CREWS[engine].has_place(p, s) else place)
+        place = catalog.crew_cost(engine, "place", p.care) if "place" in catalog.IMAGES[engine] else 0.0
+        return catalog.crew_cost(engine, "flat", p.care) + (0.0 if not place or CREWS[engine].has_place(p, s) else place)
     if kind == "voice":
         return catalog.voice_cost(engine, engines.spoken(p, s.narration))
     return clip_cost(p, s, engine, fresh=True)
@@ -164,6 +192,7 @@ class Studio:
     def _step(self, p: Project, name: str, label: str, done: float) -> None:
         _, a, b = next(x for x in STEPS if x[0] == name)
         with self.store.lock:
+            p.detail = ""
             p.step, p.progress = label, round(a + (b - a) * done, 3)
             self.store.save(p)
 
@@ -176,6 +205,8 @@ class Studio:
         retake = any(t.kind == kind for t in s.takes)
         seed = random.randrange(2 ** 31) if retake else (p.seed + index) % 2 ** 31  # retakes must differ
         p.dir.mkdir(parents=True, exist_ok=True)
+        if s.locked:
+            raise EngineError(f"Scene {index + 1} is locked. Unlock it to change it.")
         dest = p.dir / f"{kind}-{tid}.{ {'image': 'jpg', 'clip': 'mp4', 'voice': 'wav'}[kind] }"
         take = Take(id=tid, kind=kind, engine=engine, file=dest.name)
         if kind == "voice":
@@ -184,7 +215,14 @@ class Studio:
             if not dest.exists():
                 take.file = ""
         elif kind == "image":
-            if engine in CREWS:
+            if engine == "claude-3d":
+                place = theatre.place_of(p, s)
+                if not theatre.saved(p, place.take("set")):
+                    self.construct(p, place, cancelled)
+                theatre.scene(p, s, take, spend, cancelled, note)
+                take.made_from = ""
+                take.cost = round(spend.total, 5)
+            elif engine in CREWS:
                 CREWS[engine].scene(p, s, dest, spend, cancelled, note)
                 if cancelled():
                     raise Cancelled
@@ -207,8 +245,9 @@ class Studio:
                 if not deep:
                     take.note = "Made without depth, because its model could not be downloaded."
             elif engine == "claude-motion":
-                if plan := theatre.saved(p, picture):
-                    theatre.animate(p, s, plan, dest, needed, cancelled)
+                if theatre.saved(p, picture):
+                    theatre.animate(p, s, dest, needed, cancelled, lambda done: self._inside(p, done))
+                    take.made_from = theatre.stamp(p, s)
                 else:
                     drawing.animate(p, s, p.dir / picture.file, dest, needed, seed, spend, cancelled, fresh)
                 if cancelled():
@@ -226,23 +265,70 @@ class Studio:
 
     def draw(self, p: Project, c: Character, engine: str, cancelled, note: str = "") -> Take:
         """Generate a portrait: the reference that later pictures of this character follow."""
-        tid = new_id()
-        p.dir.mkdir(parents=True, exist_ok=True)
-        dest = p.dir / f"portrait-{tid}.jpg"
-        spend = Spend(self.store, p)
-        if engine in CREWS:
+        self._unlocked(c, c.name)
+        take = self._blank(p, "portrait", engine)
+        dest, spend = p.dir / take.file, Spend(self.store, p)
+        if engine == "claude-3d":
+            theatre.portrait(p, c, take, spend, cancelled, note)
+        elif engine in CREWS:
             CREWS[engine].portrait(p, c, dest, spend, cancelled, note)
-            if cancelled():
-                raise Cancelled
         else:
             engines.portrait(engine, p, c, dest, random.randrange(2 ** 31), spend, cancelled, note)
-        cost = spend.total if engine in CREWS else catalog.portrait_cost(engine)
-        take = Take(id=tid, kind="portrait", engine=engine, file=dest.name, cost=round(cost, 5))
+        if cancelled():
+            raise Cancelled
+        take.cost = round(spend.total if engine in CREWS else catalog.portrait_cost(engine), 5)
+        return self._keep(p, c, take)
+
+    def construct(self, p: Project, place: Place, cancelled, note: str = "") -> Take:
+        """Have Claude build a set."""
+        self._unlocked(place, place.name)
+        take, spend = self._blank(p, "set", "claude-3d"), Spend(self.store, p)
+        theatre.build_place(p, place, take, spend, cancelled, note)
+        take.cost = round(spend.total, 5)
+        return self._keep(p, place, take)
+
+    def compose(self, p: Project, cancelled, note: str = "") -> Take:
+        """Have Claude write the music."""
+        self._unlocked(p.score, "The music")
+        take, spend = self._blank(p, "score", "claude"), Spend(self.store, p)
+        composer.compose(p, take, spend, cancelled, note)
+        take.cost = round(spend.total, 5)
+        return self._keep(p, p.score, take)
+
+    def by_hand(self, p: Project, holder: Holder, code: str, cancelled) -> Take:
+        """A version from code that a person wrote or edited."""
+        self._unlocked(holder, getattr(holder, "name", "This part"))
+        take = self._blank(p, holder.model_kind, "claude" if isinstance(holder, Score) else "claude-3d")
+        take.by_hand, take.tweaks, take.brief = True, dict(holder.tweaks), holder.model.brief if holder.model else ""
+        if isinstance(holder, Score):
+            composer.own_score(p, code, take)
+        else:
+            theatre.own_code(p, holder, code, take, cancelled)
+        if cancelled():
+            raise Cancelled
+        return self._keep(p, holder, take)
+
+    def _unlocked(self, holder: Holder, name: str) -> None:
+        if holder.locked:
+            raise EngineError(f"{name} is locked. Unlock it to change it.")
+
+    def _blank(self, p: Project, kind: str, engine: str) -> Take:
+        p.dir.mkdir(parents=True, exist_ok=True)
+        tid = new_id()
+        return Take(id=tid, kind=kind, engine=engine, file=f"{kind}-{tid}.{'wav' if kind == 'score' else 'jpg'}")
+
+    def _keep(self, p: Project, holder: Holder, take: Take) -> Take:
         with self.store.lock:
-            c.takes.append(take)
-            c.choose(take)
+            holder.takes.append(take)
+            holder.choose(take)
+            p.outdated = p.outdated or bool(p.film)
             self.store.save(p)
         return take
+
+    def _inside(self, p: Project, done: float) -> None:
+        """How far one long render is, shown next to the step."""
+        with self.store.lock:
+            p.detail = f"{round(done * 100)}% of this scene"
 
     def _warn(self, p: Project, text: str) -> None:
         with self.store.lock:
@@ -333,9 +419,12 @@ class Studio:
         use = p.engines
         if use["image"] == "claude-3d":
             theatre.prepare(lambda text: self._step(p, "cast", text, 0))
+            if p.renderer == "film":
+                self.fetch_blender(p, cancelled)
         # One at a time, so each portrait can follow the art style of the one before.
         self._each(p, "cast", "Drawing the cast", missing_portraits(p),
                    lambda c: self.draw(p, c, use["image"], cancelled), 1, cancelled)
+        self._each(p, "place", "Building the places", missing_places(p), lambda x: self.construct(p, x, cancelled), 2, cancelled)
         if p.review and not approved:
             return "review"
 
@@ -365,12 +454,23 @@ class Studio:
                     first.append(s)
             self._each(p, "image", "Painting each place", first, picture, workers, cancelled)
             todo = [s for s in todo if s not in first]
-        self._each(p, "image", "Painting the scenes", todo, picture, workers, cancelled)
+        self._each(p, "image", "Directing the scenes" if use["image"] == "claude-3d" else "Painting the scenes", todo, picture, workers, cancelled)
+
+        if needs_score(p):
+            self._step(p, "music", "Composing the music", .2)
+            try:
+                self.compose(p, cancelled)
+            except EngineError as e:
+                if e.fatal or cancelled():
+                    raise
+                self._warn(p, f"The studio's own background music is used, because Claude's score did not work out: {e}")
 
         def clip(s: Scene) -> None:
             engine = use["video"]
             old = s.take("clip")
-            if old:  # only here because a clip rendered on this computer no longer fits its narration
+            if old and theatre.saved(p, s.take("image")):
+                engine = "claude-motion"  # drawn again on this computer, because something in it changed
+            elif old:  # only here because a clip rendered on this computer no longer fits its narration
                 engine = old.engine if made_by_claude(p, s.take("image")) or drawing.plan_for(p, s) else "motion"
             try:
                 self.make(p, s, "clip", engine, cancelled)
@@ -396,6 +496,31 @@ class Studio:
             except OSError:
                 pass  # Windows refuses while the old film is still open in a player
         return "ready"
+
+    def fetch_blender(self, p: Project, cancelled) -> None:
+        """The film renderer is a free download of about 400 MB, once."""
+        if blender.find():
+            return
+        def report(done: float) -> None:
+            self._step(p, "cast", f"Downloading Blender, the free film renderer ({round(done * 100)}% of 400 MB, once)", done * .1)
+        report(0)
+        try:
+            blender.install(report, cancelled)
+        except RenderError as e:
+            if cancelled():
+                raise Cancelled from e
+            raise EngineError(str(e), fatal=True) from e
+
+    def change(self, label: str, work):
+        """A job for one part of a project: a new version, a slider, or someone's own code."""
+        def job(p: Project, cancelled) -> str:
+            self._step(p, "image", label, .3)
+            theatre.prepare(lambda text: self._step(p, "image", text, .1))
+            work(p, cancelled)
+            with self.store.lock:
+                p.outdated = p.outdated or bool(p.film)
+            return ""
+        return job
 
     def retake(self, s: Scene, kind: str, engine: str, note: str = ""):
         def job(p: Project, cancelled) -> str:

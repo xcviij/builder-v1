@@ -1,39 +1,28 @@
-function build(k){
- const O='#e2762f',D='#b9541d',W='#fff1dc',B='#33211f'
- const body=[
-  {bone:'hips',at:[0,.42,-.2],size:[.135,.14,.17],color:O},
-  {bone:'chest',at:[0,.44,.08],size:[.135,.15,.17],color:O},
-  {bone:'neck',shape:'limb',from:[0,.48,.14],to:[0,.62,.2],r0:.1,r1:.085,color:O},
-  {op:'paint',at:[0,.4,.22],size:[.085,.19,.1],color:W},{op:'paint',at:[0,.3,0],size:[.08,.05,.24],color:W},
-  ...k.mirror(
-   {bone:'legL',shape:'limb',from:[.08,.4,-.24],to:[.085,.24,-.2],r0:.088,r1:.05,color:O},
-   {bone:'shinL',shape:'limb',from:[.085,.24,-.2],to:[.085,.1,-.28],r0:.048,r1:.032,color:O},
-   {bone:'shinL',shape:'limb',from:[.085,.1,-.28],to:[.085,.05,-.26],r0:.032,r1:.034,color:B},
-   {bone:'footL',at:[.085,.03,-.235],size:[.042,.03,.06],color:B},
-   {bone:'armL',shape:'limb',from:[.08,.38,.15],to:[.08,.2,.14],r0:.07,r1:.04,color:O},
-   {bone:'foreL',shape:'limb',from:[.08,.2,.14],to:[.08,.05,.15],r0:.038,r1:.034,color:O},
-   {bone:'handL',at:[.08,.03,.17],size:[.042,.03,.055],color:B},
-   {op:'paint',at:[.08,.05,.15],size:[.07,.11,.09],color:B,soft:.015}),
-  ...[0,1,2].map(i=>({bone:'tail'+(i+1),shape:'limb',from:[[0,.46,-.34],[0,.47,-.48],[0,.52,-.62]][i],to:[[0,.47,-.48],[0,.52,-.62],[0,.62,-.76]][i],r0:[.045,.085,.095][i],r1:[.085,.095,.03][i],color:i==2?W:O})),
- ]
- const head=[
-  {bone:'head',at:[0,.72,.22],size:[.15,.135,.14],color:O},
-  {bone:'head',at:[0,.665,.35],size:[.068,.05,.11],color:O},
-  ...k.mirror({bone:'head',at:[.085,.67,.25],size:[.085,.065,.08],color:W},{op:'paint',at:[.095,.655,.3],size:[.085,.055,.13],color:W}),
-  {op:'paint',at:[0,.635,.4],size:[.075,.042,.13],color:W},
- ]
- const ears=k.mirror(
-  {bone:'earL',shape:'limb',from:[.09,.82,.2],to:[.125,.965,.185],r0:.058,r1:.012,color:O},
-  {op:'cut',at:[.112,.875,.25],size:[.034,.075,.04],blend:.01},
-  {op:'paint',at:[.112,.87,.235],size:[.034,.07,.04],color:'#f6d9c3'},
-  {op:'paint',at:[.13,.975,.18],size:[.05,.05,.06],color:B})
- return k.character({kind:'quadruped',
-  joints:{hips:[0,.43,-.2],chest:[0,.44,.05],neck:[0,.5,.14],head:[0,.64,.2],legL:[.08,.38,-.22],shinL:[.085,.24,-.19],footL:[.085,.06,-.27],armL:[.08,.36,.15],foreL:[.08,.2,.13],handL:[.08,.05,.15],earL:[.09,.82,.2]},
-  tail:[[0,.46,-.34],[0,.47,-.48],[0,.52,-.62]],
-  loose:{scarf1:{parent:'neck',at:[.07,.55,.26]}},
-  pieces:[
-   {mat:'fur',blend:.05,detail:1.35,parts:body},{mat:'fur',blend:.05,detail:1.1,parts:[...head]},{mat:'fur',blend:.02,detail:.8,parts:ears,noFace:1},
-   {mat:'plain',detail:.4,parts:[{bone:'head',at:[0,.682,.462],size:[.026,.019,.02],color:'#1d1416'}],noFace:1},
-   {mat:'wool',blend:.02,detail:1,noFace:1,parts:[{bone:'neck',shape:'ring',at:[0,.575,.185],size:[.1,.034],rot:[20,0,0],color:'#2f74c0'},{bone:'scarf1',shape:'limb',from:[.06,.55,.27],to:[.085,.4,.3],r0:.026,r1:.034,color:'#2f74c0'},{bone:'scarf1',shape:'box',at:[.085,.38,.3],size:[.036,.045,.015],color:'#f4e3b2'}]}],
-  face:{eyes:{at:[.07,.745,.325],size:[.036,.042,.03],iris:'#c8741f',lid:'#c9602a',turn:18},brows:{color:'#8a3d17',size:.17},mouth:{at:[0,.636,.42],dir:[0,-.25,1],width:.085,lip:'#4a231d'}},palm:.02})
+function build(k) {
+  // Rusty: a curious young fox who collects things. Big satchel, one torn ear, a feather behind the other.
+  const c = k.animal({ species: 'fox', stands: 2, color: '#cf6a2c', belly: '#fdf1dc', height: .86, young: .9,
+    head: { cheeks: 1.08, tufts: 1 }, muzzle: { length: .44, width: .84 }, ears: { size: 1.22, tip: '#3d241d' },
+    eyes: { color: '#7a4a18', size: 1.06 }, tail: { length: 1.2, tip: '#fff6e8' }, socks: '#3d241d' })
+  const strap = k.tint('Strap', '#6b4226'), cloth = k.tint('Neckerchief', '#2f7f86'), full = k.control('Bag size', 1, .6, 1.6)
+  const s = c.spots, [cx, cy, cz] = s.chest, [bx, by, bz] = s.back
+  // A neckerchief: a rolled band and a hanging point that swings a little.
+  c.loose.kerchief = { parent: 'neck', at: [0, s.neck[1] - .02, cz * .8], sway: .7, trail: .5 }
+  c.pieces.push({ name: 'kerchief', mat: 'cloth', noFace: true, blend: .014, detail: 1.1, parts: [
+    { shape: 'ring', at: [0, s.neck[1] - .005, .005], size: [.108, .021], rot: [10, 0, 0], bone: 'neck', color: cloth },
+    { shape: 'limb', from: [-.04, s.neck[1] - .03, cz * .93], to: [0, cy - .015, cz + .02], r0: .03, r1: .009, bone: 'kerchief', color: cloth },
+    { shape: 'limb', from: [.04, s.neck[1] - .03, cz * .93], to: [0, cy - .015, cz + .02], r0: .03, r1: .009, bone: 'kerchief', color: cloth },
+    { op: 'paint', at: [0, cy + .01, cz + .02], size: [.012, .012, .03], color: '#f4e6c1', soft: .002 }] })
+  // A satchel on the hip with a flap, a buckle and a long strap across the body.
+  const x = -.165, y = by - .115, w = .062 * full
+  c.pieces.push({ name: 'satchel', mat: 'leather', noFace: true, blend: .008, detail: 1.1, parts: [
+    { shape: 'box', at: [x, y, .01], size: [.034 * full, w * .85, w], round: .018, bone: 'hips', color: '#8a5a34' },
+    { shape: 'box', at: [x - .012 * full, y + w * .3, .01], size: [.034 * full, w * .5, w * 1.06], round: .014, bone: 'hips', color: strap },
+    k.curve([[x + .01, y + w * .7, .05], [cx - .07, cy - .02, cz * .96], [.075, s.neck[1] - .055, cz * .72], [.1, s.neck[1] - .04, -.02], [.02, by + .02, bz - .008], [x + .02, y + w * .7, -.04]], .011, .011, { bone: 'chest', color: strap })] })
+  c.pieces.push({ name: 'buckle', mat: 'gold', noFace: true, blend: .002, detail: .8, parts: [
+    { shape: 'box', at: [x - .05 * full, y + w * .02, .01], size: [.005, .014, .017], round: .003, bone: 'hips', color: '#e2b250' }] })
+  // A blue feather tucked behind the left ear.
+  c.pieces.push({ name: 'feather', mat: 'feather', noFace: true, blend: .006, detail: 1, parts: [
+    k.curve([[s.crown[0] + .1, s.crown[1] - .04, s.crown[2]], [s.crown[0] + .16, s.crown[1] + .06, s.crown[2] - .06], [s.crown[0] + .19, s.crown[1] + .16, s.crown[2] - .15]], .008, .003, { bone: 'head', color: '#e8eef2' }),
+    { at: [s.crown[0] + .165, s.crown[1] + .08, s.crown[2] - .08], size: [.008, .08, .026], rot: [-38, 0, -18], bone: 'head', color: '#3f86c4' }] })
+  return k.character(c)
 }
