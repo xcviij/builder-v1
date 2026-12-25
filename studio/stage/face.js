@@ -5,7 +5,7 @@ import { mat, sculptGeometry, clamp, mix, smooth, rng, noise } from './kit.js'
 
 const { Vector3: V3, Color } = THREE
 export const SHAPES = ['close', 'open', 'wide', 'narrow', 'smileL', 'smileR', 'frown', 'upper', 'lower', 'press', 'bite', 'puff']
-const LID = 1.015
+const LID = 1.035  // lids clear the cornea, so that no light from it shows through them
 
 // ---------------------------------------------------------------- eyes
 
@@ -31,7 +31,7 @@ function eyeball(e, side) {
     // Dark at the top where the lid shades it, a glowing crescent below, soft rays, and a dark ring around the edge.
     c.copy(iris).multiplyScalar(mix(.55, 1.15, smooth(pupil * .8, 1, v)) * (.86 + .28 * k)); c.lerp(new Color('#ffdca0').multiply(iris).multiplyScalar(3), .45 * glow * smooth(pupil * 1.35, pupil, v)); c.multiplyScalar(mix(.62, 1, smooth(.55, -.2, y)) + 1.5 * glow * smooth(.05, -.8, y) * smooth(1, .72, v)); c.multiplyScalar(mix(1, .2, smooth(.74, .98, v))); c.lerp(new Color('#070406'), smooth(pupil + .05, pupil - .02, p))
   }, true), mat('#ffffff', 'iris', { vertexColors: true, rough: .6 }), 'iris'))
-  g.add(mesh(grid(48, 14, (u, v) => { const a = v * (R + .12), b = .07 * (1 - smooth(.55, 1, v)); return at(a, u * 6.2832, 1.004 + b) }, null, true), mat('#000000', 'cornea', { opacity: .99, rough: .03 }), 'cornea'))
+  g.add(mesh(grid(48, 14, (u, v) => { const a = v * (R + .12), b = .032 * (1 - smooth(.55, 1, v)); return at(a, u * 6.2832, 1.004 + b) }, null, true), mat('#000000', 'cornea', { opacity: .99, rough: .03 }), 'cornea'))
   return g
 }
 

@@ -202,6 +202,9 @@ def material(d, i, look, size=1.0):
         normal = n.bump(f, .0035 * k)
         rough, more = .42, {"Anisotropic": .6, "Coat Weight": .1, "Coat Roughness": .3}
     elif kind == "wood":
+        part, swap = n.add("ShaderNodeSeparateXYZ", {"Vector": P}).outputs, {"x": (2, 1, 0), "z": (0, 2, 1)}.get(d.get("along"), (0, 1, 2))
+        chance = n.math("MULTIPLY", n.add("ShaderNodeObjectInfo").outputs["Random"], 37.0)  # no two planks alike
+        P = n.add("ShaderNodeCombineXYZ", {"X": n.math("ADD", part[swap[0]], chance), "Y": part[swap[1]], "Z": n.math("ADD", part[swap[2]], chance)}).outputs[0]
         rings = n.noise(P, 6, 4, .6, stretch=(3.2, 3.2, .3), distort=1.4)
         fine = n.noise(P, 60, 4, .65, stretch=(3, 3, .12))
         tone(rings, .3), tone(fine, .16)
@@ -601,9 +604,13 @@ class Build:
         inside = self.d["inside"]
         flat = look_dir * (1, 1, 0)
         flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-6)
+        side, height = math.radians(s["side"]), math.radians(s["height"])
+        sun = np.array([math.sin(side) * math.cos(height), -math.cos(side) * math.cos(height), math.sin(height)])
+        behind = np.clip((look_dir @ sun + .1) / .9, 0, 1)  # with the sun behind them, faces need more light from the front
+        behind = (behind * behind * (3 - 2 * behind))
         for name, color, energy, where, size in (
                 ("rim light", s["rim"], s["power"] * 9 * (.5 if inside else 1), focus + flat * H[:, None] * 1.1 - right * H[:, None] * .55 + np.c_[0 * H, 0 * H, H * 1.15], .5),
-                ("face light", [.5 + .5 * c for c in s["horizon"]], (s["power"] * 1.1 + 2.2), M[:, :3, 3] + right * H[:, None] * .8 + np.c_[0 * H, 0 * H, H * .8], .9)):
+                ("face light", [.5 + .5 * c for c in s["horizon"]], (s["power"] * 1.1 + 2.2) * (1 + 2.6 * behind), M[:, :3, 3] + right * H[:, None] * .8 + np.c_[0 * H, 0 * H, H * .8], .9)):
             if inside:
                 where = np.clip(where, [-inside["w"] / 2 + .3, -inside["d"] / 2 - 9, .3], [inside["w"] / 2 - .3, inside["d"] / 2 - .3, inside["h"] - .25])
             L = bpy.data.lights.new(name, "AREA")

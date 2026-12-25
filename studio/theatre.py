@@ -64,6 +64,7 @@ const c = k.animal({ species, ... }), all optional:
 Both return a description you can add to before k.character(c):
 - c.spots: useful points on the body as [x,y,z], in the same units as your parts. People: crown, forehead, face, neck, shoulderL, chest, back, belt, hipL, handL, footL. \
 Animals: crown, forehead, neck, chest, back, handL, footL, tailTip. chest, back and belt lie on the surface of the clothes or coat.
+- c.on(x, y) is the point on the surface at the front of the body or clothes, c.on(x, y, 'back') behind, c.on(x, z, 'top') from above, with a fourth number to lift it off. Place badges, straps and cords with it, so that they touch.
 - c.pieces.push({name, mat, noFace:true, blend, detail, parts:[...]}): your own details, built with sculpted parts, each part with bone:'<joint>'. Bones: hips, chest, neck, head, \
 armL, foreL, handL, legL, shinL, footL (and R), earL, tail1, tail2, tail3. A piece is one skin with one material. noFace keeps the face free of it.
 - c.loose.name = {parent:'chest', at:[x,y,z], sway:1, trail:1}: a bone for something that swings. Names ending in L are mirrored.
@@ -365,7 +366,7 @@ def portrait(p: Project, c: Character, take: Take, spend, cancelled, note: str =
 def save_portrait(p: Project, c: Character, code: str, take: Take, cancelled) -> None:
     """The picture and the sliders of a character's program."""
     dest = p.dir / take.file
-    files, out = _run(p, {"mode": "character", "cast": {c.name: {"code": code, "tweaks": take.tweaks}}, "only": 1}, (1024, 1024), cancelled, check=True, controls=True)
+    files, out = _run(p, {"mode": "character", "cast": {c.name: {"code": code, "tweaks": take.tweaks}}, "only": 16}, (1024, 1024), cancelled, check=True, controls=True)
     dest.write_bytes(files[0])
     _save(dest.with_suffix(".json"), {"code": code, "tall": float(out["notes"][0]), "faults": out["notes"][1:], "controls": out["controls"]["cast"][c.name]})
 
@@ -472,11 +473,6 @@ def stamp(p: Project, s: Scene, moving: bool = True) -> str:
     return _mark(picture.id, sorted(s.tweaks.items()), cast, world, voice.id if voice else "", round(film.clip_seconds(p, s), 2), p.style, p.design, p.size, s.camera, s.atmosphere, how)
 
 
-def _middle(p: Project, s: Scene, data: dict, seconds: float) -> float:
-    talk = max((x for x in _said(p, s) if x["who"] in data["cast"]), key=lambda x: x["end"] - x["start"], default=None)
-    return (talk["start"] + talk["end"]) / 2 if talk else seconds * .5
-
-
 def _show_scene(p: Project, s: Scene, data: dict, tweaks: dict, seconds: float, cancelled) -> crew.Shown:
     spec = scene_spec(p, s, data, seconds, tweaks)
     (views, out), (faces, _) = _both(lambda: _run(p, {**spec, "mode": "shots"}, _wide(p), cancelled, check=True, controls=True),
@@ -541,10 +537,10 @@ def save_scene(p: Project, s: Scene, data: dict, take: Take, cancelled) -> None:
     """The picture, sliders and sounds of a scene's program."""
     dest, seconds = p.dir / take.file, film.clip_seconds(p, s)
     spec = scene_spec(p, s, data, seconds, take.tweaks)
-    files, out = _run(p, {**spec, "times": [_middle(p, s, data, seconds)]}, p.size, cancelled, check=True, controls=True, noises=True)
+    files, out = _run(p, {**spec, "times": [None]}, p.size, cancelled, check=True, controls=True, noises=True)
     dest.write_bytes(files[0])
     _save(dest.with_suffix(".json"), {**{k: v for k, v in data.items() if k != "three"}, "faults": out["notes"], "controls": out["controls"]["scene"],
-                                      "shots": out["controls"]["shots"], "noises": out["noises"]})
+                                      "shots": out["controls"]["shots"], "noises": out["noises"], "moment": out["controls"].get("moment", seconds / 2)})
 
 
 def own_code(p: Project, holder, code: str, take: Take, cancelled) -> None:
@@ -599,7 +595,7 @@ def stage(p: Project, x) -> dict:
 def film_still(p: Project, s: Scene, dest: Path, cancelled) -> None:
     data, seconds = refresh(p, s, cancelled), film.clip_seconds(p, s)
     try:
-        blender.still(scene_spec(p, s, data, seconds), _middle(p, s, data, seconds), dest, p.size, "best" if p.quality == "best" else "good", cancelled)
+        blender.still(scene_spec(p, s, data, seconds), min(data.get("moment", seconds / 2), seconds - .1), dest, p.size, "best" if p.quality == "best" else "good", cancelled)
     except (RenderError, SceneError) as e:
         raise EngineError(str(e)) from e
 

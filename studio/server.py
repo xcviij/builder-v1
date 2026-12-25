@@ -116,6 +116,8 @@ def view(p: Project) -> dict:
             at += film.scene_seconds(p, s)
         d["seconds"], d["stems"] = round(at, 1), {k: v for k, v in film.STEMS.items() if (p.dir / f"stem-{k}.m4a").exists()}
         d["quote"] = quote(p)
+        made = sorted([*p.dir.glob("look-*.jpg"), *p.dir.glob("scene-*.blend")])  # pictures in film light, and Blender files
+        d["files"], d["files_at"] = [f.name for f in made], round(max((f.stat().st_mtime for f in made), default=0))
     return d
 
 

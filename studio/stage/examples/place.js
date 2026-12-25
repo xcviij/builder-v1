@@ -28,6 +28,13 @@ function build(k){
  const lh=k.lathe([[0,0],[1.15,0],[.8,5.2],[.8,5.25],[1.05,5.3],[1.05,5.5],[0,5.5]],k.mat('#f4ede2','plaster'));lh.position.y=.8;head.add(lh,k.cylinder(1.0,.93,1.1,k.mat('#c4473c','plaster'),{at:[0,3.6,0]}),k.cylinder(.55,.55,1,k.mat('#ffe39a','plain',{glow:3}),{at:[0,6.8,0]}),k.cylinder(.85,.05,.8,k.mat('#c4473c','stone'),{at:[0,7.7,0]}));head.position.set(17,-.7,-36);k.add(head)
  // far hills
  for(let i=0;i<7;i++){const r=k.rock({size:14+3*k.noise(i*3),seed:20+i,color:'#7f8d9a',flat:.35});r.position.set(-60+i*21,-2,-92);k.add(r)}
+ // the town behind: a street of houses, a second row up the hill, trees and a church tower
+ const town=[[-5.6,9.4,3.1,'#8fb0b5','#7c4038',3.1],[-1.7,10.2,3.24,'#ecd9b4','#54606e',3.7],[2.2,9.6,3.05,'#cf8266','#5b4a52',2.8],[6.1,9.9,3.2,'#e9e2d0','#a4493a',3.3],[-8.2,15.5,3,'#d9b98c','#93503c',3.4],[-3.6,16.5,3.2,'#c9cfc4','#6b4a44',3.2],[.8,16,3.1,'#dba585','#566270',3.6],[5,16.8,3.2,'#efe3c6','#a4493a',3.1],[9.6,15.6,3.3,'#9fb7a4','#7c4038',3.3]]
+ for(const [x,z,r,w,ro,h] of town){const up=z>12?2.1:0,a=k.house({w:3.5,d:3,h,wall:w,roof:ro,lit:1});a.position.set(x,up,z);a.rotation.y=r;k.add(a)}
+ k.add(k.box([40,2.4,.5],k.mat('#8f8377','stone'),{at:[0,.9,13.2],round:.06}),k.box([40,.3,12],k.mat('#7f9159','earth'),{at:[0,1.95,19.2],round:.05}))
+ const tower=k.group_(k.box([1.7,7,1.7],k.mat('#d8cdb8','plaster'),{at:[0,3.5,0]}),k.mesh(new T.ConeGeometry(1.45,2.6,4),k.mat('#566270','stone'),{at:[0,8.3,0],rot:[0,45,0]}),k.box([.5,.9,1.75],k.mat('#5b4a3f','wood'),{at:[0,5.7,0]}));tower.position.set(-11.5,2,21);k.add(tower)
+ const trees=[1,2,3].map(i=>k.tree({kind:i%2?'round':'pine',height:3.4+i*.5,seed:i,color:['#6f8a4a','#4f7350','#86984e'][i-1]}));k.scatter(trees,34,r=>[(r()-.5)*46,21+r()*13],{scale:[.8,1.4],seed:6})
+ for(let i=0;i<6;i++){const r=k.rock({size:15+3*k.noise(i*5,2),seed:60+i,color:'#7d8f78',flat:.4});r.position.set(-50+i*20,-1,52+5*Math.sin(i*2));k.add(r)}
  // gulls
  for(let i=0;i<4;i++){const w=k.mat('#fdfcf8','plain',{double:1});const g=k.group_();const L=k.box([.5,.02,.14],w,{at:[.25,0,0]}),R=k.box([.5,.02,.14],w,{at:[-.25,0,0]});const a=k.group_(L),b=k.group_(R);g.add(a,b,k.ball([.07,.06,.2],w));k.add(g);k.animate(t=>{const u=t*.25+i*1.7;g.position.set(4+7*Math.cos(u),4.2+i*.5+.4*Math.sin(u*2),-13+5*Math.sin(u));g.rotation.y=-u;const f=.5*Math.sin(t*7+i);a.rotation.z=f;b.rotation.z=-f})}
 }

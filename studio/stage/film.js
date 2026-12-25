@@ -44,7 +44,7 @@ void main(){float z=Z(vUv);vec3 c=texture2D(t,vUv).rgb;if(!(dot(c,c)<1e6))c=vec3
 float coc(float z){return clamp(abs(z-uFocus)/max(z,.01)-.08,0.,.8)*uBlur;}
 void main(){float z=Z(vUv);vec3 c=texture2D(t,vUv).rgb;
 if(uInk>0.){vec2 o=px*uOut;float l=Z(vUv-vec2(o.x,0.)),r=Z(vUv+vec2(o.x,0.)),d=Z(vUv-vec2(0.,o.y)),u=Z(vUv+vec2(0.,o.y));float e=max(abs(l+r-2.*z),abs(u+d-2.*z))/z;float w=smoothstep(.022,.06,e)*uInk*smoothstep(60.,12.,min(z,min(min(l,r),min(u,d))));c=mix(c,uInkC,clamp(w,0.,1.));}
-if(uBlur>0.){float r=coc(z);vec3 s=c;float n=1.;for(int i=0;i<22;i++){float f=sqrt((float(i)+.5)/22.),a=float(i)*2.39996;vec2 q=vUv+vec2(cos(a),sin(a))*f*uBlur*.8*px;vec4 x=texture2D(t,q);float zz=x.a,rr=coc(zz);float w=smoothstep(f*uBlur*.8-1.,f*uBlur*.8+1.,zz>z?min(rr,r*1.2+.0):rr);if(w>0.){s+=x.rgb*w;n+=w;}}c=s/n;}
+if(uBlur>0.){float r=coc(z);vec3 s=c;float n=1.,near=r;for(int i=0;i<6;i++){float a=float(i)*1.0472;near=max(near,coc(Z(vUv+vec2(cos(a),sin(a))*uBlur*.4*px)));}float turn=fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))*6.2832;if(near>.6)for(int i=0;i<40;i++){float f=sqrt((float(i)+.5)/40.),a=float(i)*2.39996+turn;vec2 q=vUv+vec2(cos(a),sin(a))*f*uBlur*.8*px;vec4 x=texture2D(t,q);float zz=x.a,rr=coc(zz);float w=smoothstep(f*uBlur*.8-1.,f*uBlur*.8+1.,zz>z?min(rr,r*1.2+.0):rr);if(w>0.){s+=min(x.rgb,vec3(5.))*w;n+=w;}}c=s/n;}
 gl_FragColor=vec4(c,1.);}`, { t: { value: this.lit.texture }, px: { value: px }, uInk: { value: 0 }, uInkC: { value: new Color() }, uFocus: { value: 5 }, uBlur: { value: 0 }, uOut: { value: 1.2 } })
     this.pGrade = pass(`uniform sampler2D t,tB,tC;uniform vec2 px;uniform float uE,uBloom,uSat,uCon,uVig,uMono,uFade;uniform vec3 uTint;
 vec3 tone(vec3 c){float x=min(c.r,min(c.g,c.b)),o=x<.08?x-6.25*x*x:.04;c-=o;float p=max(c.r,max(c.g,c.b));if(p<.76)return c;float d=.24,np=1.-d*d/(p+d-.76);c*=np/p;float g=1.-1./(.15*(p-np)+1.);return mix(c,vec3(np),g);}
@@ -144,7 +144,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     if (kit.inside) this.scene.add(new THREE.HemisphereLight('#ffe8cc', '#7a5a48', .55))
     if (v.fog) this.scene.fog = new THREE.FogExp2(new Color(v.horizon).lerp(new Color(v.top), .15), v.fog)
     const back = this.back = new THREE.DirectionalLight(d[10], v.power * (look.toon ? .12 : .35)); this.scene.add(back, back.target) // separates people from what is behind them
-    const front = this.front = new THREE.DirectionalLight(new Color(v.horizon).lerp(new Color('#fff'), .75), v.power * (look.toon ? .08 : .2) + .22); this.scene.add(front, front.target) // a soft light from the camera's side, for faces
+    const front = this.front = new THREE.DirectionalLight(new Color(v.horizon).lerp(new Color('#fff'), .75), v.power * (look.toon ? .08 : .2) + .22); this.scene.add(front, front.target); front.userData.base = front.intensity // a soft light from the camera's side, for faces
     const es = new THREE.Scene(); u.env.value = 1; const old = dome.parent; es.add(dome); const pm = new THREE.PMREMGenerator(this.r); this.scene.environment = pm.fromScene(es, .02).texture; this.scene.environmentIntensity = v.fill * (kit.inside ? .4 : .7); pm.dispose(); u.env.value = 0; old.add(dome)
   }
 
@@ -189,7 +189,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
   }
   compute(s, t) {
     const e = clamp((t - s.t) / Math.max(.1, s.end - s.t)), u = mix(e, e * e * (3 - 2 * e), .5), T = s.follow === false ? mix(s.t, s.end, .4) : t, shake = [(noise(t * .55, 3) - .5) * .02, (noise(t * .5, 9) - .5) * .02]
-    if (s.from) { const at = this.point(s.at ?? s.look ?? s.on[0] ?? [0, 1, 0], T, true), p = new V3(...s.from), q = s.to ? new V3(...s.to) : p.clone().lerp(at, .1); const pos = p.lerp(q, u); pos.y = Math.max(pos.y, this.floor(pos) + .12); return { pos, at, fov: s.lens ?? 32, focus: pos.distanceTo(at), H: 4 } }
+    if (s.from) { const at = this.point(s.at ?? s.look ?? s.on[0] ?? [0, 1, 0], T, true), p = new V3(...s.from), q = s.to ? new V3(...s.to) : p.clone().lerp(at, .1); const pos = p.lerp(q, u); pos.y = Math.max(pos.y, this.floor(pos) + .12); return { pos, at, fov: s.lens ?? 32, focus: s.focus ? pos.distanceTo(this.point(s.focus, T, true) ?? at) : this.nearest(pos, at, s, T), H: 4 } }
     const actors = s.actors, H0 = s.H, asp = this.w / this.h; let c = new V3(), lo = new V3(1e9, 1e9, 1e9), hi = new V3(-1e9, -1e9, -1e9)
     const tight = s.size === 'extreme' || s.size === 'close', sm = n => { let x = 0; const o = new V3(); for (let i = -4; i <= 4; i++) { o.add(this.point(n, clamp(T + i * .09, 0, this.T), tight)); x++ } return o.divideScalar(x) }
     for (const n of s.on) { const a = typeof n === 'string' ? this.actors[n] : n, p = a instanceof Actor ? sm(a) : this.point(a, T); if (!p) continue; if (a instanceof Actor && !tight) { const drop = a.tall * .5 - (a.headAt(T).y - a.s('y', T)) * .5; p.y -= drop * .6 } lo.min(p); hi.max(p) }
@@ -208,6 +208,27 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     at.x += shake[0] * H * .4; at.y += shake[1] * H * .4
     return { pos, at, fov: s.lens, focus: Math.max(.2, pos.distanceTo(c)), H, big: s.size === 'vast' || s.size === 'wide' }
   }
+  /** What a camera placed by hand is sharp on: whoever stands near the middle of the picture, or else what it looks at. */
+  nearest(pos, at, s, t) {
+    const f = at.clone().sub(pos), d = f.length(), h = Math.tan((s.lens ?? 32) * rad / 2); f.divideScalar(d); let best = d
+    const r = new V3().crossVectors(f, new V3(0, 1, 0)).normalize(), u = new V3().crossVectors(r, f)
+    for (const a of this.list ?? []) { const p = a.headAt(t).sub(pos), z = p.dot(f); if (z > .3 && z < best && Math.abs(p.dot(r) / z / h * this.h / this.w) < .5 && Math.abs(p.dot(u) / z / h) < .5) best = z }
+    return best
+  }
+  /** The moment that shows a scene best: faces, large and turned to the camera, with open eyes. */
+  moment() {
+    let best = [0, this.T * .5]
+    for (let i = 0; i < 40; i++) {
+      const t = this.T * (.04 + .9 * i / 39), c = this.camAt(t), f = c.at.clone().sub(c.pos).normalize(), h = Math.tan(c.fov * rad / 2), r = new V3().crossVectors(f, new V3(0, 1, 0)).normalize(), u = new V3().crossVectors(r, f); this.act(t); let sum = 0
+      for (const a of this.list) {
+        const p = a.headAt(t).sub(c.pos), z = p.dot(f); if (z < .2 || Math.abs(p.dot(r) / z / h * this.h / this.w) > .8 || Math.abs(p.dot(u) / z / h) > .8) continue
+        const turned = new V3(0, 0, 1).applyQuaternion(a.bones.head.getWorldQuaternion(new THREE.Quaternion())).dot(p.normalize().negate()), open = a.eyes?.[0] ? clamp(-a.eyes[0].userData.top.rotation.x / .9) : 1
+        sum += smooth(-.1, .75, turned) * Math.min(.5, a.tall * .25 / z / h) * (.35 + .65 * open)
+      }
+      const s = this.shotAt(t); if (sum > best[0] && t - s.t > .2) best = [sum, t]
+    }
+    return best[1]
+  }
   floor(p) { const y = this.kit.ground(p.x, p.z); return Number.isFinite(y) ? y : 0 }
   shotAt(t) { let i = 0; while (i + 1 < this.shots.length && this.shots[i + 1].t <= t) i++; return this.shots[i] }
   camAt(t) {
@@ -224,7 +245,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     if (look.hold) t = Math.floor(t * 30 / look.hold + 1e-4) * look.hold / 30 // moved by hand, so it holds each pose
     this.act(t); if (look.toon) this.scene.traverse(o => { if (o.isPointLight) { if (!this.kit.lamps.includes(o)) o.intensity = (o.userData.full ??= o.intensity) * .3; else o.intensity *= .3 } }); const c = view ?? this.camAt(t), k = this.cam, r = this.r; k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld()
     const R = clamp(c.H * 1.6, 2.2, 46); this.sun.target.position.copy(c.at); this.sun.position.copy(c.at).addScaledVector(this.sunDir, 60); const sc = this.sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 1; sc.far = 140; sc.updateProjectionMatrix() } this.sun.shadow.normalBias = R * .0022; this.sun.updateMatrixWorld(); this.sun.target.updateMatrixWorld()
-    this.back.target.position.copy(c.at); this.back.position.copy(c.at).add(c.at.clone().sub(c.pos).normalize().multiplyScalar(6).add(new V3(0, 5, 0))); this.back.target.updateMatrixWorld(); this.front.target.position.copy(c.at); this.front.position.copy(c.pos).add(new V3(0, c.H * .8, 0)).addScaledVector(new V3().crossVectors(new V3(0, 1, 0), c.pos.clone().sub(c.at)).normalize(), c.H * .7); this.front.target.updateMatrixWorld(); this.dome.position.copy(c.pos)
+    this.back.target.position.copy(c.at); this.back.position.copy(c.at).add(c.at.clone().sub(c.pos).normalize().multiplyScalar(6).add(new V3(0, 5, 0))); this.back.target.updateMatrixWorld(); this.front.target.position.copy(c.at); this.front.position.copy(c.pos).add(new V3(0, c.H * .8, 0)).addScaledVector(new V3().crossVectors(new V3(0, 1, 0), c.pos.clone().sub(c.at)).normalize(), c.H * .7); this.front.intensity = this.front.userData.base * (1 + 2.6 * smooth(-.1, .8, c.at.clone().sub(c.pos).normalize().dot(this.sunDir))); this.front.target.updateMatrixWorld(); this.dome.position.copy(c.pos)
     if (this.air) this.air.userData.step(t, c)
     this.now = t; for (const e of this.effects) e.step(t, k)
     r.setRenderTarget(this.main); r.clear(); r.render(this.scene, k)
@@ -285,7 +306,7 @@ function survey(film) {
   if (hit / n > .2) out.push(`${Math.round(hit / n * 100)}% of the stage in the middle (2.4 by 2.4 m) is blocked by objects`)
   if (slope > .5) out.push(`the ground rises ${slope.toFixed(1)} m across the stage, too steep to act on`)
   if (!film.kit.updates.length) out.push('nothing on this set moves')
-  const tris = film.r.info.render.triangles; if (tris > 9e6) out.push(`the set is very heavy (${(tris / 1e6).toFixed(1)} million triangles)`)
+  let tris = 0; film.kit.group.traverse(o => { const g = o.geometry; if (g) tris += (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1) }); if (tris > 4e6) out.push(`the set is very heavy (${(tris / 1e6).toFixed(1)} million triangles)`)
   return out
 }
 function run(code, name, what) {
@@ -314,6 +335,7 @@ export async function sheet(film, spec) {
     film.calm = true; const T = a.tall, big = Math.max(T, a.long), v = (t, yaw, H, y, up = .1) => { film.act(t); const c = new V3(a.s('x', t), y, a.s('z', t)), d = H / 2 / Math.tan(14 * rad); return [t, { sharp: 1, pos: c.clone().add(new V3(Math.sin(yaw * rad) * d, up * d, Math.cos(yaw * rad) * d)), at: c, fov: 28, focus: d, H }] }, eyeY = a.headAt(0).y, fh = Math.max(T * .3, (a.box.max.y - a.def.joints.head[1]) * a.root.scale.x) * 1.9
     const H = big * 1.2, list = [v(1, 0, H, T * .5), v(1, 38, H, T * .5), v(1, 90, H, T * .5), v(1, 180, H, T * .5), v(26, 65, H, T * .5), v(34, 25, H * 1.15, T * .55), v(1, 18, fh, eyeY), v(11.5, 18, fh, eyeY), v(14.5, 18, fh, eyeY), v(17.5, 18, fh, eyeY), v(20.5, 18, fh, eyeY), v(38, 25, fh, eyeY)]
     list.push(v(1, 0, fh, eyeY), v(14.5, 0, fh * .92, eyeY), v(38, 32, fh * .92, eyeY), v(1, 90, fh, eyeY)) // large, for the face inspector
+    list.push(v(12, 24, H * .92, T * .5, .06)) // the portrait, smiling
     for (const [t, c] of spec.only ? [].concat(spec.only).map(i => list[i]) : list.slice(0, 12)) { const w = c; if (t === 38) { w.at.set(a.s('x', t), eyeY, a.s('z', t)); } film.render(t, w); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'place') {
     film.load({ ...spec, duration: 8, cast: {} }); const y = (x, z) => film.floor({ x, z }), inside = film.kit.inside, V = (px, h, pz, ax, ay, az, fov) => ({ pos: new V3(px, y(px, pz) + h, pz), at: new V3(ax, y(ax, az) + ay, az), fov, focus: Math.hypot(px - ax, pz - az), H: 8, big: true })
@@ -324,6 +346,6 @@ export async function sheet(film, spec) {
     for (const s of L.slice(0, 8)) for (const u of each) { film.render(mix(s.t, s.end, u)); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'faces') { // a closer look at whoever each shot is about
     film.load(spec); for (const s of film.shots.slice(0, 6)) { const t = mix(s.t, s.end, .6); film.act(t); const c = film.camAt(t), who = (s.actors?.length ? s.actors : film.list).map(a => [a, a.headAt(t)]).sort((a, b) => a[1].distanceTo(c.pos) - b[1].distanceTo(c.pos))[0]; if (!who || out.length > 3) continue; const [a, h] = who, d = h.distanceTo(c.pos); film.render(t, { ...c, at: h, fov: clamp(2 * Math.atan(a.tall * .34 / d) / rad, 3, 60), sharp: 1 }); out.push(await film.jpeg(.9)) }
-  } else { film.load(spec); for (const t of spec.times) { film.render(clamp(t, 0, spec.duration - .01)); out.push(await film.jpeg(.94)) } }
+  } else { film.load(spec); for (let t of spec.times) { if (t === null) t = film.controls.moment = film.moment(); film.render(clamp(t, 0, spec.duration - .01)); out.push(await film.jpeg(.94)) } }
   return out
 }

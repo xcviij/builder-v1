@@ -70,11 +70,11 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
   const paints = (o.paints ?? []).slice(0, 16), amount = toon ? .3 : 1
   const u = {
     uT: time, uKey: keyLight, uRimC: rimColor, uRimP: rimPower, uSize: { value: size / (o.scale ?? 1) }, uVary: { value: vary * amount * (o.vary ?? 1) },
-    uBump: { value: (look.clay ? .5 : bump * amount) * (o.bump ?? 1) }, uStretch: { value: new V3(...stretch) }, uRim: { value: (o.rim ?? rim) * (toon ? .5 : 1) },
+    uBump: { value: (look.clay ? .5 : bump * amount) * (o.bump ?? 1) }, uStretch: { value: new V3(...(o.along === 'x' ? [stretch[1], stretch[0], stretch[2]] : o.along === 'z' ? [stretch[0], stretch[2], stretch[1]] : stretch)) }, uRim: { value: (o.rim ?? rim) * (toon ? .5 : 1) },
     uWind: { value: o.wind ?? 0 }, uShell: { value: o.shell ?? 0 }, uFluff: { value: o.fluff ?? 0 }, uStrand: { value: o.strand ?? 330 }, uPM: { value: paints.map(x => x.m) }, uPC: { value: paints.map(x => x.c) },
   }
-  m.userData.kind = kind
-  m.userData.desc = { kind, opacity: alpha, double: !!o.double, vertexColors: !!o.vertexColors, rough: kind === was ? o.rough ?? rough : rough, metal, flat: kind === 'facet', vary: o.vary ?? 1, bump: o.bump ?? 1, scale: o.scale ?? 1, wind: o.wind ?? 0, stem: !!o.stem, shell: o.shell ?? 0, fluff: o.fluff ?? 0, actor: !!o.actor, part: o.part ?? '', paints: (o.paints ?? []).slice(0, 16).map(x => ({ t: x.t, c: x.c.toArray() })) }
+  m.userData.kind = kind; if (kind === 'wood' && !o.along) m.userData.turned = axis => (m.userData[axis] ??= mat(color, was, { ...o, along: axis })) // the grain runs along a plank
+  m.userData.desc = { kind, opacity: alpha, double: !!o.double, vertexColors: !!o.vertexColors, rough: kind === was ? o.rough ?? rough : rough, metal, flat: kind === 'facet', vary: o.vary ?? 1, bump: o.bump ?? 1, scale: o.scale ?? 1, wind: o.wind ?? 0, along: o.along ?? 'y', stem: !!o.stem, shell: o.shell ?? 0, fluff: o.fluff ?? 0, actor: !!o.actor, part: o.part ?? '', paints: (o.paints ?? []).slice(0, 16).map(x => ({ t: x.t, c: x.c.toArray() })) }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;varying vec3 vPlain;uniform float uT,uWind,uShell,uFluff;' + (o.shell ? 'attribute float aFluff;varying float vFl;' : ''))
@@ -118,7 +118,7 @@ function prepare(p) {
   const o = { op: p.op ?? 'add', shape: p.shape ?? 'ball', k: p.blend, bone: p.bone, color: new Color(p.color ?? '#cccccc'), soft: p.soft ?? .01, g: p.grow ?? 0, src: p }
   if (o.shape === 'mouth') { const f = o.mouth = p.mouth, R = Math.max(f.W * 1.7, f.wall + f.deep * 2.1); o.lo = f.O.toArray().map(v => v - R); o.hi = f.O.toArray().map(v => v + R); return o }
   if (o.shape === 'sheet') { o.p = p.points; o.t = p.thick ?? .004; o.lo = [0, 1, 2].map(i => Math.min(...o.p.map(q => q[i])) - o.t); o.hi = [0, 1, 2].map(i => Math.max(...o.p.map(q => q[i])) + o.t); return o } // a thin triangle: wings, flags and fins
-  if (o.shape === 'skirt') { const R = Math.max(p.r0, p.r1) * 1.12 + .02; Object.assign(o, { y0: p.y0, y1: p.y1, r0: p.r0, r1: p.r1, flat: p.flat ?? 1, n: p.pleats ?? 0, amp: p.amp ?? .05, t: p.thick ?? .006, weigh: p.weigh, lo: [-R, p.y1 - .02, -R], hi: [R, p.y0 + .02, R] }); return o } // cloth hanging from the hips
+  if (o.shape === 'skirt') { const R = Math.max(p.r0, p.r1) * 1.12 + .02; Object.assign(o, { y0: p.y0, y1: p.y1, r0: p.r0, r1: p.r1, flat: p.flat ?? 1, z: p.z ?? 0, n: p.pleats ?? 0, amp: p.amp ?? .05, t: p.thick ?? .006, weigh: p.weigh, lo: [-R, p.y1 - .02, -R + Math.min(0, p.z ?? 0)], hi: [R, p.y0 + .02, R + Math.max(0, p.z ?? 0)] }); return o } // cloth hanging from the hips
   if (o.shape === 'panel') { Object.assign(o, { on: p.on, up: p.lift ?? .006, t: p.thick ?? .004, x: p.x ?? 0, y0: p.y0, y1: p.y1, w0: p.w0, w1: p.w1 ?? p.w0, rr: p.round ?? .008, back: p.back ? -1 : 1 }); const w = Math.max(p.w0, o.w1) + .02; o.lo = [o.x - w, p.y1 - .02, p.back ? -.35 : 0]; o.hi = [o.x + w, p.y0 + .02, p.back ? 0 : .35]; return o } // a flat piece that follows the body under it
   if (o.shape === 'limb') {
     o.a = p.from; o.b = p.to; o.r0 = (p.r0 ?? p.r ?? .1) + o.g; o.r1 = (p.r1 ?? p.r ?? o.r0 - o.g) + o.g
@@ -142,7 +142,7 @@ function triangle([a, b, c], x, y, z) { // how far a point is from a flat triang
 function dist(o, x, y, z) {
   if (o.mouth) return mouthDistance(o.mouth, x, y, z)
   if (o.shape === 'sheet') return triangle(o.p, x, y, z) - o.t
-  if (o.shape === 'skirt') { const q = z / o.flat, r = Math.hypot(x, q), s = clamp((o.y0 - y) / (o.y0 - o.y1)), wave = o.n ? 1 + o.amp * s * Math.cos(o.n * Math.atan2(x, q)) : 1, d = (r - mix(o.r0, o.r1, s ** .8) * wave) * .75, side = Math.abs(d) - o.t, cap = Math.max(y - o.y0, o.y1 - y); return Math.max(side, cap) }
+  if (o.shape === 'skirt') { const q = (z - o.z) / o.flat, r = Math.hypot(x, q), s = clamp((o.y0 - y) / (o.y0 - o.y1)), wave = o.n ? 1 + o.amp * s * Math.cos(o.n * Math.atan2(x, q)) : 1, d = (r - mix(o.r0, o.r1, s ** .8) * wave) * .75, side = Math.abs(d) - o.t, cap = Math.max(y - o.y0, o.y1 - y); return Math.max(side, cap) }
   if (o.shape === 'panel') { const s = clamp((o.y0 - y) / (o.y0 - o.y1)), w = mix(o.w0, o.w1, s), a = Math.abs(x - o.x) - w + o.rr, b = Math.abs(y - (o.y0 + o.y1) / 2) - (o.y0 - o.y1) / 2 + o.rr, flat = Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - o.rr, d = Math.abs(field(o.on, x, y, z) - o.up) - o.t; return Math.max(Math.max(flat, d) + (flat > -o.t && d > -o.t ? .3 * Math.min(flat + o.t, d + o.t) : 0), -z * o.back) }
   if (o.shape === 'limb') {
     const px = x - o.a[0], py = y - o.a[1], pz = z - o.a[2], t = clamp((px * o.d[0] + py * o.d[1] + pz * o.d[2]) / o.dd)
@@ -285,6 +285,13 @@ export function makeKit(tweaks = {}) {
   const adjustable = (make, settings, o) => {
     const deep = {}; for (const [id, v] of Object.entries(tweaks)) if (settings.some(s => s[0] === id)) id.split('.').reduce((a, key, i, all) => i === all.length - 1 ? a[key] = v : a[key] ??= {}, deep)
     const def = make(o, deep)
+    // Where the surface is: c.on(x, y) at the front, c.on(x, y, 'back'), or c.on(x, z, 'top'). Details placed there touch what is under them.
+    let base; def.on = (x, y, side = 'front', lift = 0) => {
+      base ??= def.pieces.filter(p => p.parts && !/hair|strand|lash/.test(p.mat + p.name)).flatMap(p => p.parts.flat(9).filter(q => q && !q.op).map(q => prepare({ ...q, blend: Math.max(1e-4, q.blend ?? p.blend ?? .04) })))
+      const top = side === 'top', s = side === 'back' ? -1 : 1; let q = top ? 1.4 : .7 * s
+      for (let i = 0; i < 160; i++) { const d = top ? field(base, x, q, y) : field(base, x, y, q); if (d < 4e-4) break; q -= Math.max(4e-4, d * .8) * s; if (q * s < (top ? 0 : -.5)) throw Error(`c.on(${x}, ${y}, '${side}') misses the body`) }
+      return top ? [x, q + lift, y] : [x, y, q + lift * s]
+    }
     for (const [id, name, group, a, b] of settings) { const many = Array.isArray(a), value = dig(def.settings, id) ?? (id === 'height' ? def.height : undefined) ?? (many ? a[0] : a === undefined ? '#888888' : 1); control({ id, name, group, kind: many ? 'choice' : a === undefined ? 'color' : 'number', value, ...(many ? { options: a } : { min: a, max: b }) }) }
     return def
   }
@@ -307,13 +314,14 @@ export function makeKit(tweaks = {}) {
       return place(set(new THREE.Mesh(geo, mat('#ffffff', o.mat ?? 'plain', { ...o, vertexColors: true, paints }))), o)
     },
     box([w, h, d], m, o = {}) {
+      if (m?.userData?.turned && Math.max(w, d) > h * 1.2) m = m.userData.turned(w > d ? 'x' : 'z')
       const r = Math.min(o.round ?? .02, w / 2.01, h / 2.01, d / 2.01), s = new THREE.Shape(), x = w / 2 - r, y = h / 2 - r
       if (r < .003 || Math.min(w, h, d) < .035) return k.mesh(new THREE.BoxGeometry(w, h, d), m, o)
       s.moveTo(-x, -y); s.lineTo(x, -y); s.lineTo(x, y); s.lineTo(-x, y); s.closePath()
       const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(1e-3, d - 2 * r), bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelSegments: 2, curveSegments: 2 }); g.translate(0, 0, -(d - 2 * r) / 2)
       return k.mesh(g, m, o)
     },
-    ball: (r, m, o = {}) => { return k.mesh(new THREE.SphereGeometry(1, 40, 28).scale(...arr(r, .5)), m, o) },
+    ball: (r, m, o = {}) => { const big = Math.max(...arr(r, .5)), n = big < .02 ? 12 : big < .07 ? 18 : big < .2 ? 28 : 40; return k.mesh(new THREE.SphereGeometry(1, n, Math.round(n * .7)).scale(...arr(r, .5)), m, o) },
     cylinder: (r0, r1, h, m, o) => k.mesh(new THREE.CylinderGeometry(r1, r0, h, 28, 1), m, o),
     lathe: (pts, m, o) => k.mesh(new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(pts.length * 6), 40), m, o),
     tube: (pts, r, m, o) => k.mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new V3(...p))), pts.length * 8, r, 10), m, o),
