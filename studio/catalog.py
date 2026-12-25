@@ -23,6 +23,9 @@ IMAGES = {
                      "blurb": "Real AI art. One picture every 45 seconds, small watermark. Characters vary, and two in one picture can blend"},
     "backdrop": {"label": "Built-in backdrops", "tier": "free",
                  "blurb": "Instant and offline. Painted scenery, no characters"},
+    "claude-art": {"label": "Claude drawings", "tier": "paid", "key": "anthropic", "flat": 0.08, "portrait": 0.2, "place": 0.1,
+                   "puppets": True, "minutes": 0.3,
+                   "blurb": "Claude draws each character once as a jointed puppet, so they are identical in every scene"},
     "muse-2": {"label": "Muse Image 2", "tier": "paid", "key": "fal", "flat": 0.01, "refs": 10,
                "endpoint": "meta/muse-image-2", "edit": "meta/muse-image-2/edit", "size": "preset", "seed": False,
                "blurb": "Keeps characters the same, for about a cent a picture"},
@@ -48,6 +51,8 @@ IMAGES = {
 VIDEO = {
     "motion": {"label": "3D camera moves", "tier": "free", "minutes": 0.12,
                "blurb": "Finds the depth in each picture and moves a camera through it, with snow, rain and sparks"},
+    "claude-motion": {"label": "Claude animation", "tier": "paid", "key": "anthropic", "flat": 0.06, "minutes": 0.4,
+                      "blurb": "Characters walk, act and speak in Claude drawings. In any other picture, water, cloth and light move"},
     "mischief-2": {"label": "Mischief 2", "tier": "paid", "key": "fal", "per_second": 0.02,
                    "blurb": "Real AI motion at the lowest price",
                    "endpoint": "tbc/mischief/mischief-2/image-to-video", "lengths": [5, 10, 15],
@@ -127,6 +132,9 @@ MODES = {
     "starter": {"label": "Starter", "blurb": "Same characters in every scene, for a cent or so a picture. 3D camera moves",
                 "resolution": 720, "review": True,
                 "engines": {"writer": "pollinations-text", "image": "muse-2", "video": "motion", "voice": "kokoro"}},
+    "animated": {"label": "Animated", "blurb": "Claude draws and animates it all. Identical characters who walk, act and speak. Only needs a Claude key",
+                 "resolution": 1080, "review": True,
+                 "engines": {"writer": "claude", "image": "claude-art", "video": "claude-motion", "voice": "kokoro"}},
     "budget": {"label": "Budget", "blurb": "Same characters, and every scene is real AI video at the lowest price",
                "resolution": 720, "review": True,
                "engines": {"writer": "pollinations-text", "image": "muse-2", "video": "mischief-2", "voice": "kokoro"}},
@@ -204,7 +212,18 @@ def voice_cost(engine: str, text: str) -> float:
     return VOICES[engine].get("per_char", 0.0) * len(text)
 
 
+def portrait_cost(engine: str) -> float:
+    return IMAGES[engine].get("portrait", image_cost(engine))
+
+
+def keeps_characters(engine: str) -> bool:
+    """Whether pictures are made from portraits, so that characters stay the same."""
+    return bool(IMAGES[engine].get("refs") or IMAGES[engine].get("puppets"))
+
+
 def video_cost(engine: str, needed: float) -> float:
+    if "flat" in VIDEO[engine]:
+        return VIDEO[engine]["flat"]
     rate = VIDEO[engine].get("per_second")
     return rate * clip_length(engine, needed) if rate else 0.0
 
@@ -219,9 +238,13 @@ def minutes(engines: dict, scenes: int, seconds: float) -> float:
 def estimate_new(engines: dict, scenes: int, scene_seconds: float) -> dict:
     """Price a film before it is written, as a likely cost and a spending limit."""
     text = "x" * int(max(1.0, scene_seconds - PAUSE) * CHARS_PER_SECOND)
-    portraits = 2 * image_cost(engines["image"]) if IMAGES[engines["image"]].get("refs") else 0.0
-    likely = writer_cost(engines["writer"], scenes) + portraits + scenes * (
-        image_cost(engines["image"]) + video_cost(engines["video"], scene_seconds + OVERLAP) + voice_cost(engines["voice"], text))
+    art = IMAGES[engines["image"]]
+    extras = 2 * portrait_cost(engines["image"]) if keeps_characters(engines["image"]) else 0.0
+    extras += art.get("place", 0.0) * min(6, math.ceil(scenes / 3))
+    # A scene Claude drew already holds its animation.
+    clip = 0.0 if art.get("puppets") and engines["video"] == "claude-motion" else video_cost(engines["video"], scene_seconds + OVERLAP)
+    likely = writer_cost(engines["writer"], scenes) + extras + scenes * (
+        image_cost(engines["image"]) + clip + voice_cost(engines["voice"], text))
     # Scenes can run long and step up to the next clip length, so leave headroom.
     return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.6 * 10) / 10 if likely else 0.0,
             "minutes": round(minutes(engines, scenes, scenes * scene_seconds), 1)}
@@ -248,9 +271,9 @@ def public() -> dict:
             elif "per_char" in e:
                 item["price"] = f"${e['per_char'] * 1000:.2f} / 1,000 letters"
             elif "flat" in e:
-                item["price"] = f"${e['flat']:.3g}" + (" / picture" if group == "image" else " and up / story")
+                item["price"] = f"${e['flat']:.3g}" + ({"image": " / picture", "video": " / scene"}.get(group, " and up / story"))
             if group == "image":
-                item["consistent"], item["cost"] = bool(e.get("refs")), e.get("flat", 0.0)
+                item["consistent"], item["cost"] = keeps_characters(eid), portrait_cost(eid)
             groups[group][eid] = item
     return {
         "engines": groups,

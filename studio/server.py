@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import catalog, config, film, writing
+from . import catalog, config, drawing, film, writing
 from .catalog import MOODS
 from .engines import cast_voice, recording
 from .pipeline import Studio, quote, quote_retake
@@ -197,7 +197,8 @@ def create(body: Create):
             portrait = c.take("portrait")
             again = Character(name=c.name, look=c.look, noun=c.noun, kind=c.kind, voice=c.voice)
             if portrait:
-                shutil.copyfile(before.dir / portrait.file, p.dir / portrait.file)
+                for f in filter(None, (before.dir / portrait.file, drawing.saved(before, portrait))):
+                    shutil.copyfile(f, p.dir / f.name)
                 again.takes = [portrait.model_copy(update={"cost": 0.0})]
                 again.choose(again.takes[0])
             p.characters.append(again)
@@ -325,8 +326,12 @@ def patch_scene(pid: str, sid: str, body: ScenePatch):
             if value is None or value == getattr(s, field):
                 continue
             clip = s.take("clip")
-            if clip and field == ("motion" if clip.engine == "motion" else "atmosphere"):
-                kinds = []  # camera moves don't read the first, and AI video doesn't use the second
+            if field == "motion" and drawing.saved(p, s.take("image")):
+                kinds = ["image", "clip"]  # Claude's drawing includes the acting
+            elif clip and field == "motion" and clip.engine == "motion":
+                kinds = []  # camera moves don't read this text
+            elif clip and field == "atmosphere" and clip.engine not in ("motion", "claude-motion"):
+                kinds = []  # AI video doesn't use this
             setattr(s, field, value)
             if field == "characters":
                 s.cast_fixed = True

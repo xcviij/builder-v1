@@ -283,7 +283,7 @@ function personForm(p, c, locked) {
         ${isNew ? '' : `<button type="button" class="quiet danger" data-do="uncast" ${locked}>Remove</button>`}</div></form>
     ${isNew ? '' : `<div class="stack"><h3>Portraits</h3>${takeList(p, c, 'portrait')}
       <input type="text" id="portrait-note" maxlength="500" aria-label="What should change?" placeholder="What should change? (optional)" ${locked}>
-      <div class="try"><select aria-label="Portrait engine" id="portrait-engine" ${locked}>${able.map(([id, e]) => option(id, `${e.label} · ${e.price || 'Free'}`, id === current)).join('')}</select>
+      <div class="try"><select aria-label="Portrait engine" id="portrait-engine" ${locked}>${able.map(([id, e]) => option(id, `${e.label} · ${usd(e.cost)}`, id === current)).join('')}</select>
       <button data-do="portrait" ${locked}>Draw portrait</button></div>
       <p class="soft small">Changing the portrait does not change pictures already made. Tick "Draw their scenes again too" and save for that.</p></div>`}</div>`;
 }
@@ -329,7 +329,7 @@ function editor(p) {
           <label class="field"><span>Camera</span><select name="camera" ${locked}>${s.camera ? '' : option('', 'Automatic', true)}${picks(catalog.cameras, s.camera)}</select></label>
           <label class="field"><span>In the air</span><select name="atmosphere" ${locked}>${picks(catalog.atmospheres, s.atmosphere)}</select></label>
           <label class="field"><span>Background sound</span><select name="ambience" ${locked}>${picks(catalog.ambiences, s.ambience)}</select></label></div>
-        <label class="field"><span>Movement (used by AI video)</span><textarea name="motion" maxlength="600" style="min-height:64px" ${locked}>${esc(s.motion)}</textarea></label>
+        <label class="field"><span>What moves</span><textarea name="motion" maxlength="600" style="min-height:64px" ${locked}>${esc(s.motion)}</textarea></label>
         <div><button ${locked}>Save scene</button></div>
       </form>
       <div class="stack">

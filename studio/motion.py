@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 from .engines import EngineError, fetch_model
 from .media import FPS, ffmpeg
+from .puppet import LivingPicture
 
 DEPTH_URL = ("https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/"
              "4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model_quantized.onnx")
@@ -89,36 +90,41 @@ def _sprites(kind: str, radii: np.ndarray, scale: float) -> list[Image.Image]:
     return out
 
 
-def render(picture: Path, dest: Path, seconds: float, size: tuple[int, int], move: str, atmosphere: str,
-           seed: int, cancelled=lambda: False) -> bool:
-    """Returns whether depth was used."""
-    w, h = size
-    z0, z1, x0, x1, y0, y1 = MOVES[move]
-    src = Image.open(picture).convert("RGB")
-    if src.size != size:
-        src = src.resize(size, Image.Resampling.LANCZOS)
-    pixels = np.asarray(src)
-    near = depth_of(pixels)
-    flat = near is None
-    d = np.full((h, w), .5, np.float32) if flat else near
-    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
-    # Zoom towards the subject: the middle of whatever is nearest, kept away from the edges.
-    weight = d ** 3 + 1e-4
-    fx = float(np.clip((gx * weight).sum() / weight.sum(), w * .35, w * .65))
-    fy = float(np.clip((gy * weight).sum() / weight.sum(), h * .35, h * .6))
-    frames = max(2, round(seconds * FPS))
-    rng = np.random.default_rng(seed)
-    spec = PARTICLES.get(atmosphere)
-    if spec:
-        count, (r0, r1), color, fall, drift, sway, twinkle = spec
-        scale = min(w, h) / 720
+class Particles:
+    def __init__(self, atmosphere: str, size: tuple[int, int], seed: int) -> None:
+        self.spec, self.size = PARTICLES.get(atmosphere), size
+        if not self.spec:
+            return
+        w, h = size
+        count, (r0, r1), color, *_ = self.spec
+        rng = np.random.default_rng(seed)
+        self.scale = min(w, h) / 720
         radii = rng.uniform(r0, r1, count)
-        depth = radii / r1
-        sprites = _sprites(atmosphere, radii, scale)
-        px, py, phase = rng.uniform(0, w + 80, count), rng.uniform(0, h + 80, count), rng.uniform(0, 6.28, count)
+        self.depth = radii / r1
+        self.sprites = _sprites(atmosphere, radii, self.scale)
+        self.x, self.y, self.phase = rng.uniform(0, w + 80, count), rng.uniform(0, h + 80, count), rng.uniform(0, 6.28, count)
         fill = Image.new("RGB", (80, 80), color)
-        fills = [fill.resize(s.size) for s in sprites]
+        self.fills = [fill.resize(s.size) for s in self.sprites]
 
+    def over(self, frame: np.ndarray, s: float) -> np.ndarray:
+        if not self.spec:
+            return frame
+        w, h = self.size
+        count, _, _, fall, drift, sway, twinkle = self.spec
+        img = Image.fromarray(frame)
+        xs = (self.x + drift * self.depth * self.scale * s + sway * self.scale * np.sin(s * 1.1 + self.phase)) % (w + 80) - 40
+        ys = (self.y + fall * self.depth * self.scale * s) % (h + 80) - 40
+        glow = 1 - twinkle * (.5 + .5 * np.sin(s * 2.2 + self.phase * 3))
+        for i in range(count):
+            mask = self.sprites[i] if not twinkle else self.sprites[i].point(lambda v, g=glow[i]: int(v * g))
+            img.paste(self.fills[i], (int(xs[i]), int(ys[i])), mask)
+        return np.asarray(img)
+
+
+def encode(dest: Path, size: tuple[int, int], frames: int, draw, atmosphere: str, seed: int, cancelled=lambda: False) -> None:
+    """Write a clip. draw(i) returns frame i as RGB pixels."""
+    w, h = size
+    air = Particles(atmosphere, size, seed)
     proc = subprocess.Popen(
         [ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}",
          "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "16", "-pix_fmt", "yuv420p", str(dest)],
@@ -127,26 +133,7 @@ def render(picture: Path, dest: Path, seconds: float, size: tuple[int, int], mov
         for f in range(frames):
             if cancelled():
                 break
-            t = f / (frames - 1)
-            e = t * .6 + .4 * (t * t * (3 - 2 * t))  # mostly steady, softened at both ends
-            grow = 1 + (z0 + (z1 - z0) * e - 1) * (.75 + .5 * d)
-            slide = 1 + 1.3 * (d - .4)
-            mx = (gx - fx) / grow + fx + (x0 + (x1 - x0) * e) * w * slide
-            my = (gy - fy) / grow + fy + (y0 + (y1 - y0) * e) * h * slide
-            frame = cv2.remap(pixels, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
-            if not spec:
-                proc.stdin.write(frame.tobytes())
-                continue
-            img = Image.fromarray(frame)
-            if spec:
-                s = f / FPS
-                xs = (px + drift * depth * scale * s + sway * scale * np.sin(s * 1.1 + phase)) % (w + 80) - 40
-                ys = (py + fall * depth * scale * s) % (h + 80) - 40
-                glow = 1 - twinkle * (.5 + .5 * np.sin(s * 2.2 + phase * 3))
-                for i in range(count):
-                    mask = sprites[i] if not twinkle else sprites[i].point(lambda v, g=glow[i]: int(v * g))
-                    img.paste(fills[i], (int(xs[i]), int(ys[i])), mask)
-            proc.stdin.write(img.tobytes())
+            proc.stdin.write(air.over(draw(f), f / FPS).tobytes())
     except BrokenPipeError:
         pass
     finally:
@@ -158,4 +145,37 @@ def render(picture: Path, dest: Path, seconds: float, size: tuple[int, int], mov
         proc.wait()
     if proc.returncode:
         raise RuntimeError("ffmpeg failed: " + err[-400:])
+
+
+def render(picture: Path, dest: Path, seconds: float, size: tuple[int, int], move: str, atmosphere: str,
+           seed: int, cancelled=lambda: False, living: dict | None = None) -> bool:
+    """Move a camera through a still. `living` also moves things inside it. Returns whether depth was used."""
+    w, h = size
+    z0, z1, x0, x1, y0, y1 = MOVES[move]
+    src = Image.open(picture).convert("RGB")
+    if src.size != size:
+        src = src.resize(size, Image.Resampling.LANCZOS)
+    pixels = np.asarray(src)
+    inside = LivingPicture(pixels, living) if living else None
+    near = depth_of(pixels)
+    flat = near is None
+    d = np.full((h, w), .5, np.float32) if flat else near
+    gx, gy = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    # Zoom towards the subject: the middle of whatever is nearest, kept away from the edges.
+    weight = d ** 3 + 1e-4
+    fx = float(np.clip((gx * weight).sum() / weight.sum(), w * .35, w * .65))
+    fy = float(np.clip((gy * weight).sum() / weight.sum(), h * .35, h * .6))
+    frames = max(2, round(seconds * FPS))
+    slide = 1 + 1.3 * (d - .4)
+
+    def draw(f: int) -> np.ndarray:
+        t = f / (frames - 1)
+        e = t * .6 + .4 * (t * t * (3 - 2 * t))  # mostly steady, softened at both ends
+        grow = 1 + (z0 + (z1 - z0) * e - 1) * (.75 + .5 * d)
+        mx = (gx - fx) / grow + fx + (x0 + (x1 - x0) * e) * w * slide
+        my = (gy - fy) / grow + fy + (y0 + (y1 - y0) * e) * h * slide
+        now = inside.frame(f / FPS, t) if inside else pixels
+        return cv2.remap(now, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+
+    encode(dest, size, frames, draw, atmosphere, seed, cancelled)
     return not flat

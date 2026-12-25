@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from studio import catalog, config, engines, film, media, motion, server, sound, writing
+from studio import catalog, claude, config, drawing, engines, film, media, motion, puppet, server, sound, writing
 from studio.pipeline import Spend, Studio, quote
 from studio.store import Chapter, Character, Place, Project, Scene, Store, Take, new_id
 
@@ -572,7 +572,7 @@ def fake_claude(monkeypatch, stop="end_turn", text=None):
         def __enter__(self): return self
         def __exit__(self, *a): return False
         def get_final_message(self):
-            planning = "chapters list" in calls[-1]["messages"][0]["content"]
+            planning = "chapters list" in str(calls[-1]["messages"][0]["content"])
             return N(stop_reason=stop, usage=N(input_tokens=1000, output_tokens=2000),
                      content=[N(type="text", text=text or dumps(plan_reply() if planning else scenes_reply(6)))])
 
@@ -611,6 +611,146 @@ def test_claude_writer_failures_are_readable(monkeypatch, stop, text):
     store.add(p)
     with pytest.raises(engines.EngineError, match="Claude"):
         write_all(p, Spend(store, p))
+
+
+# ------------------------------------------------------------ Claude's drawings
+
+def part(i, parent="", x=300, y=400, color="#c33"):
+    return {"id": i, "parent": parent, "pivot": [x, y], "tip": [x, y + 100],
+            "svg": f"<rect x='{x - 40}' y='{y - 40}' width='80' height='140' fill='{color}'/>"}
+
+
+RIG_REPLY = {"parts": [part("arm_l", "body", 250), part("leg_l", "body", 270, 660), part("leg_r", "body", 330, 660), part("body"),
+                       part("head", "body", 300, 200, "#fc9"), part("eyes", "head", 300, 200, "#000"),
+                       part("eyes_closed", "head", 300, 200, "#333"), part("mouth", "head", 300, 260, "#800"),
+                       part("mouth_open", "head", 300, 260, "#f0f")]}
+FULL = "<rect x='-200' y='-200' width='2200' height='2200' fill='{}'/>"
+PLACE_REPLY = {"layers": [{"name": "sky", "depth": 0, "loop": "none", "period": 0, "svg": FULL.format("#8af")},
+                          {"name": "ground", "depth": .45, "loop": "none", "period": 1,
+                           "svg": "<rect x='-200' y='650' width='2200' height='1200' fill='#5a5'/>"}]}
+LIVING_REPLY = {"areas": [{"name": "sea", "kind": "water", "points": [[0, 400], [1600, 400], [1600, 900], [0, 900]], "anchor": [0, 0],
+                           "amount": 1, "period": 2}], "props": []}
+
+
+def stage_reply(names, speaker=None):
+    return {"actors": [{"name": n, "keys": [[0, 300 + 500 * i, 800, 500, 1, 0], [1, 700 + 500 * i, 800]], "glide": False,
+                        "moves": [{"part": "head", "keys": [[0, 0, 0, 0], [1, 20]]}], "mouth": []} for i, n in enumerate(names)],
+            "props": [{"name": "ball", "on": names[0] if names else "", "part": "arm_l", "upright": True, "front": True,
+                       "keys": [[0, 0, 0, .3, 0, 1]], "loop": "spin", "period": 2, "svg": "<circle cx='200' cy='200' r='150' fill='red'/>"}]}
+
+
+@pytest.fixture
+def artist(monkeypatch):
+    """Plays Claude the animator. Records what was asked for, and charges a cent each time."""
+    asked = []
+
+    def ask(system, content, schema, check, spend, held, what="the script"):
+        asked.append(what)
+        spend.reserve(held)
+        spend.adjust(.01 - held)
+        text = " ".join(b.get("text", "") for b in content) if isinstance(content, list) else content
+        cast = re.search(r"Cast in this scene: ([^.]*)\.", text)
+        d = {id(drawing.RIG_SCHEMA): RIG_REPLY, id(drawing.CHECK_SCHEMA): {"faults": [], "parts": []}, id(drawing.PLACE_SCHEMA): PLACE_REPLY,
+             id(drawing.LIVING_SCHEMA): LIVING_REPLY}.get(id(schema)) or stage_reply(cast[1].split(", ") if "nobody" not in cast[1] else [])
+        return check(json.loads(dumps(d)))
+    monkeypatch.setattr(claude, "ask", ask)
+    config.save_key("anthropic", "k")
+    return asked
+
+
+def test_claude_draws_each_character_and_place_once_and_reuses_them(client, artist):
+    p = cast_film(engines={**OFFLINE, "image": "claude-art", "video": "claude-motion"})
+    server.store.add(p)
+    base = f"/api/projects/{p.id}"
+    client.post(f"{base}/build", json={"approve": 5})
+    q = finish(client, p.id)
+    assert (q["status"], q["error"], q["warnings"]) == ("ready", "", [])
+    assert sorted(artist) == sorted(["the drawing of Ada", "the drawing of Bo", "the check of Ada", "the check of Bo",
+                                     "the background", "the background", "this scene", "this scene", "this scene"])
+    stages = [json.loads((p.dir / s["takes"][0 if s["takes"][0]["kind"] == "image" else 1]["file"]).with_suffix(".json").read_text())
+              for s in q["scenes"]]
+    assert stages[0]["rigs"]["Ada"] == stages[1]["rigs"]["Ada"] and stages[0]["place"] == stages[1]["place"]
+    assert q["spent"] == pytest.approx(.09) == pytest.approx(sum(t["cost"] for x in (*q["scenes"], *q["characters"]) for t in x["takes"]))
+    # Longer words, another camera and other weather only need rendering again, which is free.
+    artist.clear()
+    client.patch(f"{base}/scenes/a", json={"narration": "Many more words than before. " * 6, "camera": "orbit", "atmosphere": "snow"})
+    assert client.get(base).json()["quote"]["likely"] == 0
+    client.post(f"{base}/build", json={})
+    assert finish(client, p.id)["status"] == "ready" and artist == []
+    q = client.patch(f"{base}/scenes/a", json={"motion": "Ada sits down"}).json()
+    assert "image" not in q["scenes"][0]["chosen"]  # new acting needs a new scene
+
+
+def test_claude_animates_a_picture_from_another_engine_and_reuses_the_plan(client, artist):
+    p = finish(client, create(client, engines={**OFFLINE, "video": "claude-motion"}, approve=1)["id"])
+    assert (p["status"], p["warnings"]) == ("ready", []) and set(artist) == {"this animation"}
+    base, s = f"/api/projects/{p['id']}", p["scenes"][0]
+    artist.clear()
+    q = client.patch(f"{base}/scenes/{s['id']}", json={"camera": "still"}).json()
+    assert q["quote"]["likely"] == 0
+    client.post(f"{base}/build", json={})
+    assert finish(client, p["id"])["status"] == "ready" and artist == []
+    client.post(f"{base}/scenes/{s['id']}/retake", json={"kind": "clip", "engine": "claude-motion", "approve": .06})
+    finish(client, p["id"])
+    assert artist == ["this animation"]  # asking again gives something new
+
+
+def test_puppets_walk_speak_and_look_the_same():
+    rig = drawing._rig(RIG_REPLY)
+    stage = drawing._stage(["Ada"], 900)(stage_reply(["Ada"]))
+    talk = {"Ada": np.array([0, 1] * 15, np.float32)}
+    show = puppet.Stage(stage, PLACE_REPLY["layers"], {"Ada": rig}, (640, 360), 1, motion.MOVES["push_in"], 30, talk)
+    frames = [show.frame(i) for i in range(show.frames)]
+    pink = [int(((f[:, :, 0] > 200) & (f[:, :, 1] < 60) & (f[:, :, 2] > 200)).sum()) for f in frames]
+    assert pink[10] == 0 and pink[11] > 20  # the open mouth shows exactly while speaking
+    again = puppet.Stage(stage, PLACE_REPLY["layers"], {"Ada": rig}, (640, 360), 1, motion.MOVES["push_in"], 30, talk)
+    assert np.array_equal(frames[7], again.frame(7)) and not np.array_equal(frames[0], frames[29])
+    assert float(show.walk["Ada"][0].max()) > .5
+
+
+@pytest.mark.parametrize("move", motion.MOVES)
+@pytest.mark.parametrize("size", [(320, 180), (180, 320)])
+def test_backgrounds_cover_the_frame_in_every_camera_move(move, size):
+    w, h = puppet.world("landscape" if size[0] > size[1] else "portrait")
+    just = f"<rect x='{-w // 10}' y='{-h // 10}' width='{w * 1.2}' height='{h * 1.2}' fill='#fff'/>"
+    for depth in (0, .5, 1):
+        layer = [{"name": "a", "depth": depth, "loop": "none", "period": 1, "svg": just}]
+        show = puppet.Stage({"actors": [], "props": []}, layer, {}, size, 1, motion.MOVES[move], 5)
+        assert all(show.frame(i).min() > 250 for i in range(show.frames))
+
+
+@pytest.mark.parametrize("bad", [
+    "<image href='file:///etc/passwd' width='9' height='9'/>", "<script>alert(1)</script>",
+    "<rect onclick='x()' width='9' height='9' fill='url(http://evil.example/a)'/>",
+    "<foreignObject><p>x</p></foreignObject>", "<style>@import url(http://evil.example)</style>", "<use href='http://evil.example#a'/>",
+    "<g style='fill:url( \"file:///etc/passwd\" )'/>", "<text>hello</text>"])
+def test_drawings_cannot_reach_outside_themselves(bad):
+    out = puppet.clean(bad + "<circle r='5' fill='url(#ok)'/>")
+    assert "circle" in out and "url(#ok)" in out
+    assert not re.search(r"evil|passwd|script|onclick|foreign|import|<text|<use|<image", out)
+
+
+def test_broken_drawings_are_refused():
+    for bad in ("<!DOCTYPE x [<!ENTITY a 'b'>]>", "<rect", "<g>" + "<rect/>" * 9000 + "</g>"):
+        with pytest.raises(ValueError):
+            puppet.clean(bad)
+    with pytest.raises(ValueError, match="head"):
+        drawing._rig({"parts": [part("body")]})
+    with pytest.raises(ValueError, match="Bo"):
+        drawing._stage(["Ada", "Bo"], 900)(stage_reply(["Ada"]))
+
+
+def test_claude_sees_the_pictures_it_is_asked_about(monkeypatch, samples, tmp_path):
+    calls = fake_claude(monkeypatch, text=dumps(LIVING_REPLY))
+    store = Store()
+    p = make_project(limit=1, engines={**OFFLINE, "video": "claude-motion"}, scenes=[Scene(id="a", narration="", visual="sea")])
+    store.add(p)
+    studio = Studio(store)
+    studio.make(p, p.scenes[0], "image", "backdrop", lambda: False)
+    take = studio.make(p, p.scenes[0], "clip", "claude-motion", lambda: False)
+    image = calls[0]["messages"][0]["content"][0]["source"]
+    assert image["media_type"] == "image/jpeg" and base64.b64decode(image["data"])[:2] == b"\xff\xd8"
+    assert take.cost == p.spent == pytest.approx(.044)
 
 
 # ------------------------------------------------------------ details

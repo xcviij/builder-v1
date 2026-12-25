@@ -5,7 +5,8 @@ numpy>=2.0,<3
 pillow>=11,<14
 # Bundles its own ffmpeg binary, so nothing has to be installed by hand.
 imageio-ffmpeg>=0.6,<1
-# Moves the camera through still pictures.
+# Draws the shapes in Claude animation, and moves the camera through pictures.
+resvg-py>=0.6,<0.7
 opencv-python-headless>=4.10,<6
 onnxruntime>=1.20,<2
 # Free neural narration that runs on this computer.

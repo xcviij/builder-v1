@@ -12,7 +12,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from . import catalog, engines, film, motion, writing
+from . import catalog, drawing, engines, film, motion, writing
 from .engines import Cancelled, EngineError
 from .store import Character, Project, Scene, Store, Take, new_id
 
@@ -24,7 +24,7 @@ class Spend:
     """Money used by one project. Refuses anything beyond the agreed limit."""
 
     def __init__(self, store: Store, p: Project) -> None:
-        self.store, self.p = store, p
+        self.store, self.p, self.total = store, p, 0.0
 
     def reserve(self, amount: float) -> None:
         with self.store.lock:
@@ -32,26 +32,30 @@ class Spend:
                 raise EngineError(f"Stopped before going over your ${self.p.limit:.2f} limit. "
                                   "Continue to approve more.", fatal=True)
             self.p.spent = round(self.p.spent + amount, 5)
+            self.total += amount
             self.store.save(self.p)
 
     def adjust(self, amount: float) -> None:
         with self.store.lock:
             self.p.spent = round(max(0.0, self.p.spent + amount), 5)
+            self.total += amount
             self.store.save(self.p)
 
 
 def missing_portraits(p: Project) -> list[Character]:
     """Characters who still need a portrait. Only engines that can use one get them automatically."""
-    if not catalog.IMAGES[p.engines["image"]].get("refs"):
+    engine = p.engines["image"]
+    if not catalog.keeps_characters(engine):
         return []
+    puppets = catalog.IMAGES[engine].get("puppets")
     # Not for characters whose scenes are all drawn already (older films, or a finished one).
     waiting = [s for s in p.scenes if not s.take("image")]
-    return [c for c in p.characters if not c.take("portrait") and (not p.written or any(c in p.cast(s) for s in waiting))]
+    return [c for c in p.characters if not (drawing.saved(p, c.take("portrait")) if puppets else c.take("portrait")) and (not p.written or any(c in p.cast(s) for s in waiting))]
 
 
 def needs_clip(p: Project, s: Scene) -> bool:
     c = s.take("clip")
-    return not c or (c.engine == "motion" and abs(c.duration - film.clip_seconds(p, s)) > .1)
+    return not c or (c.engine in ("motion", "claude-motion") and abs(c.duration - film.clip_seconds(p, s)) > .1)
 
 
 def quote(p: Project) -> dict:
@@ -72,20 +76,32 @@ def quote(p: Project) -> dict:
         if needs_clip(p, s):
             clips += 1
             if not s.take("clip"):
-                likely += catalog.video_cost(e["video"], needed)
+                likely += clip_cost(p, s, e["video"])
     portraits = len(missing_portraits(p))
-    likely += portraits * catalog.image_cost(e["image"])
+    likely += portraits * catalog.portrait_cost(e["image"])
+    if place := catalog.IMAGES[e["image"]].get("place"):
+        likely += place * len({s.place or s.id for s in p.scenes if not s.take("image") and not drawing.has_place(p, s)})
     minutes = ((pictures + portraits) * catalog.IMAGES[e["image"]].get("minutes", .08)
                + clips * catalog.VIDEO[e["video"]].get("minutes", .5) + .3 + seconds / 60 * .7)
     return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.3 * 100) / 100, "minutes": round(minutes, 1)}
 
 
+def clip_cost(p: Project, s: Scene, engine: str, fresh: bool = False) -> float:
+    if engine == "claude-motion":
+        picture = s.take("image")
+        drawn = drawing.saved(p, picture) if picture else catalog.IMAGES[p.engines["image"]].get("puppets")
+        if drawn or (not fresh and drawing.plan_for(p, s)):
+            return 0.0  # its animation exists, and only needs rendering
+    return catalog.video_cost(engine, film.clip_seconds(p, s))
+
+
 def quote_retake(p: Project, s: Scene, kind: str, engine: str) -> float:
     if kind == "image":
-        return catalog.image_cost(engine)
+        place = catalog.IMAGES[engine].get("place", 0.0)
+        return catalog.image_cost(engine) + (0.0 if not place or drawing.has_place(p, s) else place)
     if kind == "voice":
         return catalog.voice_cost(engine, engines.spoken(p, s.narration))
-    return catalog.video_cost(engine, film.clip_seconds(p, s))
+    return clip_cost(p, s, engine, fresh=True)
 
 
 class Studio:
@@ -144,8 +160,8 @@ class Studio:
 
     # -- making things
 
-    def make(self, p: Project, s: Scene, kind: str, engine: str, cancelled, note: str = "") -> Take:
-        """Generate one take of a scene and select it."""
+    def make(self, p: Project, s: Scene, kind: str, engine: str, cancelled, note: str = "", fresh: bool = False) -> Take:
+        """Generate one take of a scene and select it. `fresh` means don't reuse an earlier animation plan."""
         spend, tid = Spend(self.store, p), new_id()
         index = p.scenes.index(s)
         retake = any(t.kind == kind for t in s.takes)
@@ -159,8 +175,14 @@ class Studio:
             if not dest.exists():
                 take.file = ""
         elif kind == "image":
-            engines.picture(engine, p, s, dest, seed, spend, cancelled, note)
-            take.cost = catalog.image_cost(engine)
+            if engine == "claude-art":
+                drawing.scene(p, s, dest, spend, cancelled, note)
+                if cancelled():
+                    raise Cancelled
+                take.cost = round(spend.total, 5)
+            else:
+                engines.picture(engine, p, s, dest, seed, spend, cancelled, note)
+                take.cost = catalog.image_cost(engine)
         else:
             picture = s.take("image")
             if not picture:
@@ -175,6 +197,11 @@ class Studio:
                 take.duration = needed
                 if not deep:
                     take.note = "Made without depth, because its model could not be downloaded."
+            elif engine == "claude-motion":
+                drawing.animate(p, s, p.dir / picture.file, dest, needed, seed, spend, cancelled, fresh)
+                if cancelled():
+                    raise Cancelled
+                take.duration, take.cost = needed, round(spend.total, 5)
             else:
                 take.duration = engines.clip_fal(engine, p, s, p.dir / picture.file, dest, needed, spend, cancelled)
                 take.cost = catalog.video_cost(engine, needed)
@@ -190,8 +217,13 @@ class Studio:
         tid = new_id()
         p.dir.mkdir(parents=True, exist_ok=True)
         dest = p.dir / f"portrait-{tid}.jpg"
-        engines.portrait(engine, p, c, dest, random.randrange(2 ** 31), Spend(self.store, p), cancelled, note)
-        take = Take(id=tid, kind="portrait", engine=engine, file=dest.name, cost=catalog.image_cost(engine))
+        spend = Spend(self.store, p)
+        if engine == "claude-art":
+            drawing.portrait(p, c, dest, spend, cancelled, note)
+        else:
+            engines.portrait(engine, p, c, dest, random.randrange(2 ** 31), spend, cancelled, note)
+        cost = spend.total if engine == "claude-art" else catalog.portrait_cost(engine)
+        take = Take(id=tid, kind="portrait", engine=engine, file=dest.name, cost=round(cost, 5))
         with self.store.lock:
             c.takes.append(take)
             c.choose(take)
@@ -322,8 +354,8 @@ class Studio:
         def clip(s: Scene) -> None:
             engine = use["video"]
             old = s.take("clip")
-            if old:  # only here because a free clip no longer fits its narration
-                engine = "motion"
+            if old:  # only here because a clip rendered on this computer no longer fits its narration
+                engine = old.engine if drawing.plan_for(p, s) else "motion"
             try:
                 self.make(p, s, "clip", engine, cancelled)
             except EngineError as e:
@@ -333,7 +365,7 @@ class Studio:
                 self._warn(p, f"Scene {p.scenes.index(s) + 1} uses camera moves instead of AI video: {e}")
 
         self._each(p, "clip", "Bringing scenes to life", [s for s in p.scenes if needs_clip(p, s)], clip,
-                   2 if use["video"] == "motion" else 4, cancelled)
+                   2 if use["video"] in ("motion", "claude-motion") else 4, cancelled)
 
         self._step(p, "film", "Cutting the film together", .05)
         name, seconds = film.assemble(p, lambda done: self._step(p, "film", "Cutting the film together", done))
@@ -354,7 +386,7 @@ class Studio:
             label = {"image": "Painting a new picture", "clip": "Making a new clip", "voice": "Recording a new take"}[kind]
             s.status = label
             self._step(p, "image", label, .5)
-            self.make(p, s, kind, engine, cancelled, note)
+            self.make(p, s, kind, engine, cancelled, note, fresh=True)
             return ""  # back to whatever the project was before
         return job
 

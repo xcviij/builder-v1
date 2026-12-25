@@ -19,7 +19,7 @@ KEYS = {
     "anthropic": {
         "env": "ANTHROPIC_API_KEY",
         "label": "Anthropic",
-        "unlocks": "The Claude scriptwriter",
+        "unlocks": "Claude scripts, drawings and animation",
         "url": "https://platform.claude.com/settings/keys",
     },
 }

@@ -12,7 +12,7 @@ import re
 
 import requests
 
-from . import catalog, config
+from . import catalog, claude
 from .engines import Cancelled, EngineError, daily_limit, wait
 from .store import Chapter, Character, Place, Project, Scene, new_id
 
@@ -91,16 +91,6 @@ def words_per_scene(p: Project) -> int:
 
 # ---------------------------------------------------------------- asking a model
 
-def _parse(raw: str) -> dict:
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < start:
-        raise ValueError("no JSON object")
-    data = json.loads(raw[start:end + 1], strict=False)
-    if not isinstance(data, dict):
-        raise ValueError("not an object")
-    return data
-
-
 def _ask_pollinations(system: str, user: str, schema: dict, check, spend, cancelled):
     last = "no reply"
     system += "\n\nReply with one JSON object only, matching this JSON schema:\n" + json.dumps(schema, separators=(",", ":"))
@@ -113,7 +103,7 @@ def _ask_pollinations(system: str, user: str, schema: dict, check, spend, cancel
                 "model": "openai", "response_format": {"type": "json_object"},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
             if r.ok:
-                return check(_parse(r.json()["choices"][0]["message"]["content"] or ""))
+                return check(claude.parse(r.json()["choices"][0]["message"]["content"] or ""))
             daily_limit(r)
             last = f"HTTP {r.status_code}"
             hint = re.search(r"Retry after (\d+)s", r.text)
@@ -125,48 +115,9 @@ def _ask_pollinations(system: str, user: str, schema: dict, check, spend, cancel
 
 
 def _ask_claude(system: str, user: str, schema: dict, check, spend, cancelled):
-    import anthropic
-
-    scenes = schema is SCENES_SCHEMA
-    held = catalog.WRITERS["claude"]["per_scene"] * BATCH if scenes else catalog.WRITERS["claude"]["flat"]
-    key = config.get_key("anthropic")
-    spend.reserve(held)
-    try:
-        client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
-        with client.beta.messages.stream(
-            model="claude-opus-5-6",
-            max_tokens=32000,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
-            # If a safety classifier declines, another Claude model gets one try.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        ) as stream:
-            reply = stream.get_final_message()
-    except anthropic.AnthropicError as e:
-        spend.adjust(-held)
-        if isinstance(e, anthropic.AuthenticationError):
-            raise EngineError("Anthropic did not accept the API key. Check it in Settings.", fatal=True) from e
-        if isinstance(e, anthropic.RateLimitError):
-            raise EngineError("Anthropic's rate limit was reached. Wait a minute and continue.") from e
-        if isinstance(e, anthropic.APIStatusError):
-            raise EngineError(f"Anthropic: {e.message}"[:300]) from e
-        if isinstance(e, anthropic.APIConnectionError):
-            raise EngineError("Could not reach Anthropic.") from e
-        raise EngineError("Add an Anthropic key in Settings to use this writer.", fatal=True) from e
-    except TypeError as e:  # older SDKs raise this when no credentials resolve
-        spend.adjust(-held)
-        raise EngineError("Add an Anthropic key in Settings to use this writer.", fatal=True) from e
-    spend.adjust((reply.usage.input_tokens * 4 + reply.usage.output_tokens * 20) / 1e6 - held)
-    if reply.stop_reason == "refusal":
-        raise EngineError("Claude declined to write this story. Try rewording the idea.")
-    if reply.stop_reason != "end_turn":
-        raise EngineError(f"Claude could not finish the script ({reply.stop_reason}). Try again.")
-    try:
-        return check(_parse(next((b.text for b in reversed(reply.content) if b.type == "text"), "")))
-    except (ValueError, KeyError, TypeError, AttributeError) as e:
-        raise EngineError(f"Claude's script came back incomplete ({e}). Try again.") from e
+    e = catalog.WRITERS["claude"]
+    held = e["per_scene"] * BATCH if schema is SCENES_SCHEMA else e["flat"]
+    return claude.ask(system, user, schema, check, spend, held)
 
 
 ASK = {"pollinations-text": _ask_pollinations, "claude": _ask_claude}
@@ -292,7 +243,11 @@ def write_next(p: Project, spend, cancelled) -> None:
     view = ('- Told by the main character in the first person, as "I".' if p.view == "hero" else
             "- Told by a storyteller in the third person.")
     system = SCENES.format(language=_language(p), view=view)
-    if not catalog.IMAGES[p.engines["image"]].get("refs"):
+    if catalog.IMAGES[p.engines["image"]].get("puppets"):
+        system += ("\n\nThis film is animated with jointed puppets of the cast on painted backgrounds. Everyone seen must be in the "
+                   "cast. Build the story on things puppets do well: walking, turning, looking, pointing, reaching, holding, "
+                   "falling, talking to each other. In motion, say who does what, and when.")
+    elif not catalog.keeps_characters(p.engines["image"]):
         system += ("\n\nThis film's artist blends characters together when two are in one picture. Show exactly one character per "
                    "picture, or none, and cut between them. Only the most important meeting may show two.")
     cast = "\n".join(f"- {c.name} ({c.noun or 'character'}): {c.look}" for c in p.characters) or "- nobody recurring"
