@@ -20,7 +20,7 @@ WRITERS = {
 # words, so they can describe a character but never truly keep one the same.
 IMAGES = {
     "pollinations": {"label": "Pollinations", "tier": "free", "minutes": 0.8,
-                     "blurb": "Real AI art. One picture every 45 seconds, small watermark. Characters vary a little, and two in one picture can blend"},
+                     "blurb": "Real AI art. One picture every 45 seconds, small watermark. Characters vary, and two in one picture can blend"},
     "backdrop": {"label": "Built-in backdrops", "tier": "free",
                  "blurb": "Instant and offline. Painted scenery, no characters"},
     "muse-2": {"label": "Muse Image 2", "tier": "paid", "key": "fal", "flat": 0.01, "refs": 10,
@@ -121,7 +121,7 @@ STYLES = {
 }
 
 MODES = {
-    "free": {"label": "Free", "blurb": "AI pictures with 3D camera moves. Characters vary a little. Best with one in each picture",
+    "free": {"label": "Free", "blurb": "AI pictures with 3D camera moves. Characters vary from scene to scene",
              "resolution": 720, "review": False,
              "engines": {"writer": "pollinations-text", "image": "pollinations", "video": "motion", "voice": "kokoro"}},
     "starter": {"label": "Starter", "blurb": "Same characters in every scene, for a cent or so a picture. 3D camera moves",

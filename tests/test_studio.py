@@ -218,6 +218,7 @@ def test_a_look_is_always_sent_even_if_the_writer_forgot_to_list_the_character()
     p.scenes[1].visual = "Ada's hand rests on Bo. Ada smiles"
     assert "the girl's hand rests on a spotted dog with one black ear. a girl with a red coat smiles" in engines.picture_prompt(p, p.scenes[1])
     assert "the girl's hand rests on the dog" in engines.picture_prompt(p, p.scenes[1], ["Image 1 is the girl"])
+    assert "The girl is a girl with a red coat. the girl waves" in engines.picture_prompt(p, p.scenes[0])
     assert "red coat" not in engines.picture_prompt(p, p.scenes[2])
 
 
@@ -226,7 +227,7 @@ def test_word_only_engines_never_get_a_wide_shot_of_a_character():
     for s in p.scenes:
         s.shot = "wide shot"
     prompts = [engines.picture_prompt(p, s) for s in p.scenes]
-    assert ["Wide shot" in x for x in prompts] == [False, False, True]
+    assert ["wide shot" in x.lower() for x in prompts] == [False, False, True]
     assert "Wide shot" in engines.picture_prompt(p, p.scenes[0], ["Image 1 is the girl"])
 
 

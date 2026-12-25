@@ -40,7 +40,7 @@ The writer first fixes a **cast** (name, exact look, voice) and the **places**, 
 - Picture engines marked **same characters** draw a portrait of each character first. Every scene is then drawn from
   those portraits, plus an earlier picture of the same place. Starter, Budget and Premium all do this.
 - The other engines, including the free one, only read words. Each full description goes into every picture, so
-  characters are similar but not identical. The free engine also tends to blend two characters in one picture, so in
+  characters vary from scene to scene. The free engine also tends to blend two characters in one picture, so in
   that mode the writer shows one at a time.
 
 Under **Cast** on the film page you can rewrite a look, redraw or correct a portrait ("make the scarf green"), choose a

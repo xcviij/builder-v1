@@ -187,8 +187,10 @@ def _named(text: str, labels: dict[str, str]) -> str:
 
 
 def _described(text: str, cast: list[Character], labels: dict[str, str]) -> str:
-    """Put each look right where its character is first mentioned. Word-only models blend characters
-    together when the descriptions are listed separately from what each one is doing."""
+    """Words for a model that sees no portraits. Tried out on the free engine: one character comes out best when
+    named and described first, but two blend together unless each look sits right where that character acts."""
+    if len(cast) == 1:
+        return f"{labels[cast[0].name].capitalize()} is {cast[0].look.strip().rstrip('.')}. {_named(text, labels)}"
     extra = []
     for c in cast:
         look = c.look.strip().rstrip(".")
@@ -218,9 +220,12 @@ def picture_prompt(p: Project, s: Scene, references: list[str] | None = None, no
         parts.append(shot + _named(s.visual, labels))
     else:
         if cast and s.shot == "wide shot":
-            shot = "Full body shot: "  # asked for a wide shot, word-only models draw the view and forget the character
-        parts.append(shot + _described(s.visual, cast, labels))
-    if place:
+            shot = "Full body shot, large in the frame: "
+        parts += [_described(s.visual, cast, labels), shot.rstrip(": ")]
+    if place and cast and not references:
+        # Given a long setting or a wide shot, word-only models draw the view and forget the character.
+        parts.append(f"Soft background: {place.look.split(',')[0]}")
+    elif place:
         parts.append(f"Setting: {place.look}")
     if note.strip():
         parts.append(f"Important: {_named(note, labels)}")
