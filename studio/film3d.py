@@ -239,14 +239,15 @@ def material(d, i, look, size=1.0):
         rough, more = .6, {"Subsurface Weight": .6, "Subsurface Scale": .06, "Subsurface Radius": (.5, .75, 1)}
     elif kind == "sand":
         tone(n.noise(P, 3, 4), .1)
-        normal = n.bump(n.noise(P, 420, 2), .003 * k, .7, n.bump(n.add("ShaderNodeTexWave", {"Vector": P, "Scale": 1.4, "Distortion": 6.0, "Detail": 2.0}).outputs[1], .025 * k, .5))
+        normal = n.bump(n.noise(P, 420, 2), .003 * k, .7, n.bump(n.add("ShaderNodeTexWave", {"Vector": P, "Scale": 1.4, "Distortion": 6.0, "Detail": 2.0}).outputs[1], .008 * k, .4))
         rough = .95
     elif kind == "food":
         tone(n.noise(P, 20, 4), .16)
         normal = n.bump(n.noise(P, 60, 4), .003 * k, .6)
         rough, more = .4, {"Subsurface Weight": .3, "Subsurface Scale": .02, "Coat Weight": .2}
     elif kind == "glass":
-        rough, more = .02, {"Transmission Weight": 1.0, "IOR": 1.3, "Alpha": 1.0}
+        color = n.mix(.62, color, (1, 1, 1))  # light crosses it twice, and takes the color each time
+        rough, more = .02, {"Transmission Weight": 1.0, "IOR": 1.22, "Alpha": 1.0}
     elif kind == "lip":
         normal = n.bump(n.noise(P, 300, 2, stretch=(1, .3, .15)), .0005)
         rough, more = .3, {"Subsurface Weight": .35, "Subsurface Scale": .012, "Coat Weight": .3, "Coat Roughness": .2}
@@ -263,7 +264,9 @@ def material(d, i, look, size=1.0):
     if kind in ("cornea", "eye"):  # two soft highlights, always up and to one side as the camera sees it
         N = n.add("ShaderNodeVectorTransform", {0: n.add("ShaderNodeNewGeometry").outputs["Normal"]}, vector_type="NORMAL", convert_from="WORLD", convert_to="CAMERA").outputs[0]
         spots = 0.0
-        for where, size, power in (((-.27, .36, 0), .175, 1.0), ((.27, -.3, 0), .07, .45)):
+        lid = n.add("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name="lid").outputs["Fac"] if kind == "cornea" else 1.0
+        high = n.add("ShaderNodeCombineXYZ", {0: -.27, 1: n.math("MINIMUM", n.math("MAXIMUM", n.math("SUBTRACT", lid, .17), -.05), .36)}).outputs[0]  # it stays below the lid
+        for where, size, power in ((high, .175, 1.0), ((.27, -.3, 0), .07, .45)):
             d2 = n.add("ShaderNodeVectorMath", {0: n.add("ShaderNodeVectorMath", {0: N, 1: (1, 1, 0)}, operation="MULTIPLY").outputs[0], 1: where}, operation="DISTANCE").outputs["Value"]
             spots = n.math("ADD", spots, n.math("MULTIPLY", n.step(d2, size * .82, size * 1.1, 1.0, 0.0), power))
         glint = n.math("MULTIPLY", spots, n.add("ShaderNodeLightPath").outputs["Is Camera Ray"])
@@ -478,7 +481,7 @@ class Build:
             col = (np.tile(col, (k, 1, 1)) * tint[:, None]).reshape(-1, 3)
             idx = (idx[None] + (np.arange(k) * n)[:, None]).ravel()
             pos = rest = wide
-        elif not e.get("idx") and d["kind"] == "stone":
+        elif d["kind"] in ("cornea", "eye", "iris") or not e.get("idx") and d["kind"] == "stone":  # one smooth surface, also at the pole and the seam
             pos, idx, col = welded(pos, idx, col)
             rest = pos
         if e.get("rig") is None:  # patterns keep their size on enlarged objects
@@ -513,6 +516,10 @@ class Build:
                 sk.data.foreach_set("co", (pos + up(g(ref, 3))).astype(np.float32).ravel())
                 sk.slider_min, sk.slider_max = -2, 3
                 curve(me.shape_keys, f'key_blocks["{key}"].value', None, self.frames, W[:, j])
+        if e.get("lid"):
+            lid = g(e["lid"])
+            o["lid"] = float(lid[0])
+            curve(o, '["lid"]', None, self.frames, lid)
         if isinstance(e["vis"], list):
             v = 1 - g(e["vis"]).astype(np.float32)
             curve(o, "hide_render", None, self.frames, v, still=True)
@@ -551,11 +558,11 @@ class Build:
         inside = self.d["inside"]
         rich = n.add("ShaderNodeHueSaturation", {"Color": c, "Saturation": 1.0 if night else 1.4}).outputs[0]
         seen = n.add("ShaderNodeBackground", {0: rich, 1: 1.0 if night else .92}).outputs[0]
-        lights = n.add("ShaderNodeBackground", {0: c, 1: s["fill"] * ((1.0 if night else .8) if not inside else 1.6)}).outputs[0]
+        lights = n.add("ShaderNodeBackground", {0: c, 1: s["fill"] * ((1.25 if night else 1.0) if not inside else 1.8)}).outputs[0]
         path = n.add("ShaderNodeLightPath").outputs["Is Camera Ray"]
         n.set(n.add("ShaderNodeOutputWorld").inputs[0], n.add("ShaderNodeMixShader", {0: path, 1: lights, 2: seen}).outputs[0])
         L = bpy.data.lights.new("sun", "SUN")
-        L.color, L.energy, L.angle = s["sun"], s["power"] * (1.3 if night else 1.75), math.radians(1.2 if not night else 2.5)
+        L.color, L.energy, L.angle = [c * .87 + .11 for c in s["sun"]], s["power"] * (1.3 if night else 1.55), math.radians(1.2 if not night else 2.5)
         o = self.link("sun", L)
         o.rotation_quaternion = Vector(sun).to_track_quat("Z", "Y")
         self.sun = sun
@@ -566,11 +573,11 @@ class Build:
             if power.max() <= 0:
                 continue
             L = bpy.data.lights.new(f"lamp {i + 1}", "POINT")
-            L.color, L.shadow_soft_size = l["color"], .06
+            L.color, L.shadow_soft_size = [c * .82 + .16 for c in l["color"]], .12
             o = self.link(L.name, L)
             for j in range(3):
                 curve(o, "location", j, self.frames, pos[:, j])
-            curve(L, "energy", None, self.frames, power * 4 * math.pi)
+            curve(L, "energy", None, self.frames, power * 4 * math.pi * 1.9)  # their light also has to bounce here
 
     def camera(self):
         cams = np.array([c[:16] for c in self.d["cams"]])
@@ -609,7 +616,7 @@ class Build:
         behind = np.clip((look_dir @ sun + .1) / .9, 0, 1)  # with the sun behind them, faces need more light from the front
         behind = (behind * behind * (3 - 2 * behind))
         for name, color, energy, where, size in (
-                ("rim light", s["rim"], s["power"] * 9 * (.5 if inside else 1), focus + flat * H[:, None] * 1.1 - right * H[:, None] * .55 + np.c_[0 * H, 0 * H, H * 1.15], .5),
+                ("rim light", s["rim"], s["power"] * 14 * (.5 if inside else 1), focus + flat * H[:, None] * 1.1 - right * H[:, None] * .55 + np.c_[0 * H, 0 * H, H * 1.15], .5),
                 ("face light", [.5 + .5 * c for c in s["horizon"]], (s["power"] * 1.1 + 2.2) * (1 + 2.6 * behind), M[:, :3, 3] + right * H[:, None] * .8 + np.c_[0 * H, 0 * H, H * .8], .9)):
             if inside:
                 where = np.clip(where, [-inside["w"] / 2 + .3, -inside["d"] / 2 - 9, .3], [inside["w"] / 2 - .3, inside["d"] / 2 - .3, inside["h"] - .25])
@@ -740,8 +747,11 @@ def grade(b):
     """Glow around bright things, a soft vignette and the contrast of each look."""
     s, look = b.scene, b.look
     v = s.view_settings
-    v.view_transform, v.look = "AgX", "AgX - High Contrast" if look.get("mono") else "AgX - Medium High Contrast"
-    v.exposure = math.log2(max(.1, b.d["sky"]["exposure"])) - .45
+    try:  # this curve keeps a yellow coat yellow in bright sun, where AgX turns it pink
+        v.view_transform, v.look = ("AgX", "AgX - High Contrast") if look.get("mono") else ("Khronos PBR Neutral", "None")
+    except TypeError:
+        v.view_transform, v.look = "AgX", "AgX - Medium High Contrast"
+    v.exposure = math.log2(max(.1, b.d["sky"]["exposure"])) - (.1 if v.view_transform == "AgX" else .8)
     t = bpy.data.node_groups.new("grade", "CompositorNodeTree")
     t.interface.new_socket(name="Image", in_out="INPUT", socket_type="NodeSocketColor")
     t.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
@@ -752,10 +762,40 @@ def grade(b):
     if look.get("paint"):
         k = n.add("CompositorNodeKuwahara", {"Image": c, "Size": 3.0 * s.render.resolution_y / 720})
         c = k.outputs[0]
-    h = n.add("CompositorNodeHueSat", {"Image": c, "Saturation": look.get("sat", 1) * 1.08})
+    h = n.add("CompositorNodeHueSat", {"Image": c, "Saturation": look.get("sat", 1)})
     c = h.outputs[0]
     n.set(n.add("NodeGroupOutput").inputs[0], c)
     s.compositor_effects.new("grade").node_group = t
+
+
+def match(b, folder):
+    """Set the exposure so that these pictures are as bright as the preview: a tiny, quick rendering of a few shots shows by how much."""
+    s, wanted = b.scene, b.d.get("bright") or []
+    if not wanted:
+        return
+    y, r = s.cycles, s.render
+    kept = r.resolution_percentage, y.samples, y.adaptive_min_samples, y.use_denoising, r.filepath, r.use_motion_blur
+    r.resolution_percentage, y.samples, y.adaptive_min_samples, y.use_denoising, r.use_motion_blur = 12, 12, 0, False, False
+    path = str(folder) + "-light.jpg"
+    r.filepath = path
+    for turn in range(3):
+        logs = []
+        for f, want in wanted[:3] if turn else wanted[:1]:
+            s.frame_set(f + 1)
+            b.step(f)
+            bpy.ops.render.render(write_still=True)
+            i = bpy.data.images.load(path, check_existing=False)
+            v = np.empty(len(i.pixels), np.float32)
+            i.pixels.foreach_get(v)
+            bpy.data.images.remove(i)
+            got = float((v.reshape(-1, 4)[:, :3] @ (.2126, .7152, .0722)).mean())
+            logs.append(math.log2(max(.02, want) / max(.02, got)))
+        off = sum(logs) / len(logs)
+        s.view_settings.exposure += max(-1.5, min(1.5, off * 1.5))  # the film curve softens every change
+        if turn and abs(off) < .06:
+            break
+    Path(path).unlink(missing_ok=True)
+    r.resolution_percentage, y.samples, y.adaptive_min_samples, y.use_denoising, r.filepath, r.use_motion_blur = kept
 
 
 if __name__ == "__main__":
@@ -769,6 +809,9 @@ if __name__ == "__main__":
     grade(b)
     b.scene.render.image_settings.file_format = "JPEG"
     say(built=round(time.time() - t0, 1), card=card, verts=sum(len(m.vertices) for m in bpy.data.meshes))
+    t1 = time.time()
+    match(b, job["out"] or job.get("blend"))
+    say(exposure=round(b.scene.view_settings.exposure, 2), seconds=round(time.time() - t1, 1))
     if job.get("blend"):
         b.scene.frame_set(1)
         b.step(0)

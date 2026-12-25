@@ -216,7 +216,7 @@ EXAMPLE, for lines 0 narrator, 1 Oskar, 2 Finn:
 Reply with a short plan (beats and shots) and the code."""
 
 MOODS = "neutral, happy, joy, sad, angry, afraid, worried, surprised, tired, determined, curious, love, proud"
-ACTS = ("wave, point, reach, pickup, cheer, clap, shrug, think, hug, give, hips, cover (hides the face), nod, shake (the head), tilt (the head), bow, laugh, cry, "
+ACTS = ("wave, point, reach, pickup, cheer, clap, shrug, think, hug, give, hips, blow (into something held at the mouth: whistle, horn, dandelion), cover (hides the face), nod, shake (the head), tilt (the head), bow, laugh, cry, "
         "tremble, jump, sit, crouch, kneel, sleep, lie, fall, dance, eat, sniff, stretch, swim, climb, look (searches around)")
 
 

@@ -78,7 +78,7 @@ export function buildEyes(e, put) {
 }
 /** Points a pair of eyes and sets their lids. lift and rise are how far the lids stand open, from 1 (wide) to -1. */
 /** The bright spot in an eye stays below the upper lid, so that eyes never go dead when they are half closed. */
-const edge = new V3(), glintFollows = m => { m.onBeforeRender = (r, s, cam) => { const g = m.parent.parent, a = g?.userData.open; edge.set(0, a === undefined ? 1 : Math.sin(a), a === undefined ? 0 : Math.cos(a)); if (a !== undefined) edge.transformDirection(g.matrixWorld).transformDirection(cam.matrixWorldInverse); LIDS.value = edge.y; m.material.uniformsNeedUpdate = true }; return m }
+const edge = new V3(), glintFollows = m => { m.userData.lid = cam => { const g = m.parent.parent, a = g?.userData.open; if (a === undefined) return 1; return edge.set(0, Math.sin(a), Math.cos(a)).transformDirection(g.matrixWorld).transformDirection(cam.matrixWorldInverse).y }; m.onBeforeRender = (r, s, cam) => { LIDS.value = m.userData.lid(cam); m.material.uniformsNeedUpdate = true }; return m }
 export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   const u = g.userData, a = clamp(yaw - u.turn, -u.limit, u.limit), b = clamp(pitch, -u.limit * .8, u.limit * .8)
   u.ball.rotation.set(b, a, 0, 'YXZ')

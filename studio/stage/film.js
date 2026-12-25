@@ -258,7 +258,9 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
   // ---------------------------------------------------------------- one frame
 
   act(t) {
-    time.value = t; this.held.clear(); for (const f of this.kit.updates) f(t); for (const f of this.updates) f(t); for (const a of this.list) a.apply(t)
+    // After a jump in time, someone who looks at a thing in a hand needs that thing to be in the hand first.
+    if (!(Math.abs(t - this.was) < .12) && this.list.some(a => a.events.hold.length)) { this.was = t; this.act(t) }
+    this.was = t; time.value = t; this.held.clear(); for (const f of this.kit.updates) f(t); for (const f of this.updates) f(t); for (const a of this.list) a.apply(t)
     for (const l of this.left) { const u = t - l.t; if (u < 0 || t >= l.next || this.held.has(l.o)) continue; l.o.position.copy(l.p); l.o.quaternion.copy(l.q); l.o.position.y = l.p.y > l.rest ? Math.max(l.rest, l.p.y - 4.9 * u * u) : mix(l.p.y, l.rest, smooth(0, .12, u)) }
   }
   /** Whatever someone lets go of falls onto what is below it, and stays there until it is picked up again. */
