@@ -1,6 +1,9 @@
 // Characters: one skeleton, sculpted skin, a living face, and acting that is a pure function of time.
 import * as THREE from './three.module.js'
-import { mat, sculptGeometry, sdf, prepare, clamp, mix, smooth, noise, rng, look } from './kit.js'
+import { design } from './designs.js'
+import { mat, sculptGeometry, sdf, prepare, clamp, mix, smooth, noise, rng, look, quality } from './kit.js'
+import { beard, groom } from './groom.js'
+import { SHAPES, addShapes, buildBrow, buildEyes, buildTeeth, mouthTint, planMouth, poseEye, sockets } from './face.js'
 
 const { Vector3: V3, Quaternion: Q, Matrix4: M4, Color } = THREE, rad = Math.PI / 180
 const PARENT = { hips: null, chest: 'hips', neck: 'chest', head: 'neck', jaw: 'head', armL: 'chest', foreL: 'armL', handL: 'foreL', armR: 'chest', foreR: 'armR', handR: 'foreR', legL: 'hips', shinL: 'legL', footL: 'shinL', legR: 'hips', shinR: 'legR', footR: 'shinR', earL: 'head', earR: 'head' }
@@ -8,36 +11,13 @@ const RATE = 60
 
 //          brow up, tilt, upper lid, lower lid, smile, open, wide, head down, ears down, energy
 const MOODS = {
-  neutral: [0, 0, .12, 0, .12, 0, 1, 0, 0, .5], happy: [.35, -.1, .08, .3, .85, .12, 1.15, -4, 0, 1], joy: [.6, -.1, .05, .5, 1, .55, 1.2, -8, 0, 1.6],
-  sad: [.25, -.75, .34, .05, -.75, 0, .85, 14, .8, .2], angry: [-.6, .9, .3, .25, -.55, .05, 1, 6, .7, .8], afraid: [.8, -.6, -.12, 0, -.45, .22, .9, -3, .9, 1.2],
-  surprised: [1, -.1, -.2, 0, .05, .5, .65, -6, -.2, .7], tired: [-.1, -.25, .55, .12, -.12, 0, .9, 12, .5, .15], determined: [-.4, .5, .22, .15, .1, 0, 1, 2, -.1, .7],
-  curious: [.5, .1, .02, 0, .2, .06, .85, 2, -.3, .6], love: [.35, -.3, .25, .4, .75, 0, 1, 3, .1, .8], proud: [.2, .1, .3, .2, .55, 0, 1, -9, 0, .6],
+  neutral: [0, 0, .04, 0, .16, 0, 1, 0, 0, .5], happy: [.3, -.08, 0, .22, .8, 0, 1.05, -3, 0, 1], joy: [.5, -.12, -.05, .4, 1, .62, 1.08, -6, 0, 1.6],
+  sad: [.3, -.8, .16, .05, -.75, 0, .85, 14, .8, .2], angry: [-.6, .9, .3, .25, -.55, .05, 1, 6, .7, .8], afraid: [.8, -.6, -.12, 0, -.45, .22, .9, -3, .9, 1.2],
+  surprised: [1, -.1, -.2, 0, .05, .5, .65, -6, -.2, .7], tired: [-.1, -.25, .45, .12, -.12, 0, .9, 12, .5, .15], determined: [-.35, .4, .12, .15, .1, 0, 1, 2, -.1, .7],
+  curious: [.5, .1, .02, 0, .2, .06, .85, 2, -.3, .6], love: [.35, -.3, .1, .45, .85, 0, 1, 3, .1, .8], proud: [.2, .05, .2, .25, .6, 0, 1, -9, 0, .6],
 }
 MOODS.scared = MOODS.afraid; MOODS.excited = MOODS.joy; MOODS.sleepy = MOODS.tired; MOODS.worried = MOODS.afraid.map((v, i) => i === 5 ? 0 : v * .6)
 export const moods = Object.keys(MOODS)
-
-const eyeMaterial = e => {
-  const u = { uGaze: { value: new V3(0, 0, 1) }, uTop: { value: 1 }, uLow: { value: -1 }, uTilt: { value: 0 }, uIris: { value: new Color(e.iris ?? '#6b4423') }, uWhite: { value: new Color(e.white ?? '#fbf7f0') }, uLid: { value: new Color(e.lid ?? '#e8b48f') }, uR: { value: e.kind === 'dot' ? 1.62 : (e.irisSize ?? .62) }, uP: { value: e.kind === 'dot' ? 3 : (e.pupil ?? .5) }, uSlit: { value: e.slit ? 2.6 : 1 } }
-  const m = new THREE.MeshStandardMaterial({ color: '#fff', roughness: .1 })
-  m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, u)
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vE;uniform float uTop,uLow,uTilt;').replace('#include <begin_vertex>', `#include <begin_vertex>
-vE=normalize(position);float ln=vE.y+uTilt*vE.x;if(ln>uTop-.04*vE.x*vE.x||ln<uLow)transformed*=1.05;`)
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vE;uniform vec3 uGaze,uIris,uWhite,uLid;uniform float uTop,uLow,uTilt,uR,uP,uSlit;float lidOn;')
-      .replace('#include <color_fragment>', `vec3 e=normalize(vE);vec3 rx=normalize(cross(vec3(0,1,0),uGaze)),ry=cross(uGaze,rx);float a=acos(clamp(dot(e,uGaze),-1.,1.));vec2 q=vec2(dot(e,rx),dot(e,ry));
-float aa=fwidth(a)+.012;float st=.5+.5*sin(atan(q.y,q.x)*23.+sin(atan(q.y,q.x)*7.)*2.);
-vec3 iris=uIris*mix(.62,1.5,smoothstep(.25,1.,a/uR))*(.88+.2*st);iris=mix(iris*1.5+.05,iris,smoothstep(-.35,.25,q.y));iris*=mix(1.,.35,smoothstep(.8,1.,a/uR));
-vec3 c=mix(iris,uWhite,smoothstep(uR-aa,uR+aa,a));float pa=length(vec2(q.x*uSlit,q.y));c=mix(vec3(.012,.01,.016),c,smoothstep(uR*uP-aa,uR*uP+aa,pa>.99?a:pa+max(0.,a-1.5)));
-float ln=e.y+uTilt*e.x,top=uTop-.04*e.x*e.x,w=fwidth(ln)+.01;c*=mix(.55,1.,smoothstep(0.,.35,top-ln));
-float hl=smoothstep(.17,.13,distance(e,normalize(vec3(-.36,.46,.82))))+.55*smoothstep(.09,.06,distance(e,normalize(vec3(.3,-.3,.9))));
-float up=smoothstep(top-w,top+w,ln),lo=smoothstep(uLow+w,uLow-w,ln);lidOn=max(up,lo);
-c=mix(c+hl*(1.-lidOn),uLid*mix(up>lo?.32:.8,1.,smoothstep(0.,.09,max(ln-top,uLow-ln))),lidOn);diffuseColor.rgb=c;`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness,.7,lidOn);')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance+=hl*(1.-lidOn)*.9+c*(1.-lidOn)*.12;')
-  }
-  m.userData.u = u
-  return m
-}
 
 /** Reads and completes the description Claude writes. */
 export function character(d) {
@@ -49,6 +29,7 @@ export function character(d) {
   for (const [n, e] of Object.entries({ ...d.loose })) { const r = n.replace(/L(\d*)$/, 'R$1'); if (r !== n && !extra[r]) (d.loose[r] = extra[r] = { ...e, parent: e.parent.replace(/L(\d*)$/, 'R$1'), at: [-e.at[0], e.at[1], e.at[2]] }) }
   const tail = d.tail ?? []; tail.forEach((p, i) => { J['tail' + (i + 1)] = p; extra['tail' + (i + 1)] = { parent: i ? 'tail' + i : 'hips' } })
   for (const [n, e] of Object.entries(d.loose ?? {})) J[n] = e.at
+  for (const [n, e] of Object.entries(d.fingers ?? {})) for (const k of [1, -1]) { const q = s => k > 0 ? s : s.replace(/L$/, 'R'); J[q(n)] = [k * e.at[0], e.at[1], e.at[2]]; extra[q(n)] = { parent: q(e.parent) } }
   for (const [n, p] of Object.entries(J)) if (!(p?.length === 3 && p.every(Number.isFinite))) throw Error(`joint ${n} needs [x, y, z]`)
   return { ...d, kind, joints: J, extra, tail }
 }
@@ -62,17 +43,33 @@ export class Actor {
     names.forEach(n => { const b = this.bones[n] = new THREE.Bone(), p = this.parent[n] = def.extra[n]?.parent ?? PARENT[n]; b.name = n; b.position.set(...J[n]); if (p) { b.position.sub(new V3(...J[p])); this.bones[p].add(b) } else this.root.add(b); b.userData.rest = b.position.clone() })
     this.root.updateMatrixWorld(true)
     const list = names.map(n => this.bones[n]), index = Object.fromEntries(names.map((n, i) => [n, i])), skeleton = new THREE.Skeleton(list)
-    this.box = new THREE.Box3(); this.headParts = []
+    this.box = new THREE.Box3(); this.headParts = []; this.faces = []
+    for (const p of def.pieces) if (!p.noFace && p.parts) this.headParts.push(...p.parts.flat(9).filter(x => x && x.op !== 'paint' && ['head', 'jaw', 'neck'].includes(x.bone)).map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })))
+    const m0 = def.face.mouth?.jawOnly ? null : def.face.mouth, spot = m0?.at ?? [].concat(def.face.eyes?.at ?? [])[0]?.length ? (m0?.at ?? def.face.eyes.at[0]) : def.face.eyes?.at, home = spot && this.headParts.length ? def.pieces.filter(p => !p.noFace && p.parts?.flat(9).some(x => x?.bone === 'head')).map(p => [Math.abs(sdf(p.parts.flat(9).filter(x => x && x.op !== 'paint').map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })), ...spot)), p]).sort((a, b) => a[0] - b[0])[0]?.[1] : null
+    const mouth = this.lips = home && m0 ? planMouth(m0, (x, y, f, e) => this.project(x, y, f, e), (x, y, z) => sdf(this.headParts, x, y, z)) : null
+    const ez = def.face.eyes, eyeZones = !ez ? [] : (Array.isArray(ez.at[0]) ? ez.at : [ez.at, [-ez.at[0], ez.at[1], ez.at[2]]]).map(q => [new V3(...q), Math.max(...[].concat(ez.size ?? .05))])
     for (const p of def.pieces) {
-      const { geo, parts, paints } = sculptGeometry(p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index })
+      if (p.groom || p.beard) { // hair made of strands
+        const c = { ...p.setup, bones: index, detail: quality.hair / (design.yarn ?? 1), solid: !!design.mats?.hair }, { geo } = p.groom ? groom(p.groom, c) : beard(p.beard, c), m = new THREE.SkinnedMesh(geo, mat('#ffffff', 'strand', { ...p, actor: 1, vertexColors: true }))
+        m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = p.name ?? 'hair'; this.root.add(m); geo.computeBoundingBox(); this.box.union(geo.boundingBox); continue
+      }
+      const here = p === home && (mouth || def.face.eyes), W = mouth?.W
+      const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null
+      const { geo, paints } = sculptGeometry(here ? [p.parts, sockets(def.face.eyes), mouth?.parts ?? []] : p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index, focus: here && mouth ? [{ at: mouth.O.toArray(), r: W * 1.9, cell: W * .075 }] : [], tint: color })
+      const moves = mouth && p.parts.flat(9).some(x => x?.bone === 'head') && addShapes(geo, mouth, eyeZones, ['nose', 'horns', 'glasses'].includes(p.name))
+      if (here && mouth) { // the inside of the mouth is wet, and never takes the colors painted on the face
+        const P = geo.attributes.position, deep = new Uint8Array(P.count), q = new V3(), skin = [], wet = [], I = geo.index.array; for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); if (q.distanceTo(mouth.O) < W * 3.2 && q.clone().sub(mouth.O).dot(mouth.dir) < W * .3) deep[i] = sdf(this.headParts, q.x, q.y, q.z) < -W * .11 && Math.abs(q.clone().sub(mouth.O).dot(mouth.up)) < mouth.tall * 1.4 && Math.abs(q.x - mouth.O.x) < W * 1.1 ? 1 : 0 }
+        for (let i = 0; i < I.length; i += 3) (deep[I[i]] && deep[I[i + 1]] && deep[I[i + 2]] ? wet : skin).push(I[i], I[i + 1], I[i + 2])
+        if (wet.length) { geo.setIndex(skin); const g = new THREE.BufferGeometry(); Object.assign(g.attributes, geo.attributes); g.morphAttributes = geo.morphAttributes; g.morphTargetsRelative = true; g.setIndex(wet); const x = new THREE.SkinnedMesh(g, mat('#ffffff', 'wet', { vertexColors: true, rough: .4 })); x.bind(skeleton, new M4()); x.frustumCulled = false; x.receiveShadow = true; x.userData.part = 'mouth'; x.updateMorphTargets(); this.root.add(x); this.faces.push(x) }
+      }
       const m = new THREE.SkinnedMesh(geo, mat('#ffffff', p.mat ?? 'skin', { ...p, actor: 1, vertexColors: true, paints }))
-      m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.root.add(m)
-      const fluff = look.toon || look.clay ? 0 : p.fluff ?? { fur: .012, wool: .004 }[p.mat] ?? 0
-      const coat = fluff && sculptGeometry(p.parts, { blend: p.blend ?? .04, detail: (p.detail ?? 1) * .5, bones: index }).geo // fur hides a coarser shape, which draws much faster
+      m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = here ? 'face' : p.name ?? p.mat ?? 'skin'; this.root.add(m); if (moves) { m.updateMorphTargets(); this.faces.push(m) }
+      const pile = design.mats?.[p.mat ?? 'skin'] === 'plush' ? design.pile : design.mats?.[p.mat ?? 'skin'] ? 0 : null, fluff = look.toon || look.clay || p.fluff === 0 && !pile ? 0 : pile ?? p.fluff ?? { fur: .012, wool: .003 }[p.mat] ?? 0
+      const coat = fluff && sculptGeometry(p.parts, { blend: p.blend ?? .04, detail: (p.detail ?? 1) * .5, bones: index, tint: p.tint }).geo // fur hides a coarser shape, which draws much faster
+      if (fluff) { geo.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(geo.attributes.position, def.face), 1)); m.userData.fluff = [pile ? 'plush' : p.mat, fluff, pile ? .5 : p.comb ?? 1, p.dense ?? 1] }
       if (coat) coat.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(coat.attributes.position, def.face), 1))
       if (coat) for (let i = 1; i <= 5; i++) { const f = new THREE.SkinnedMesh(coat, mat('#ffffff', p.mat, { ...p, actor: 1, vertexColors: true, paints, shell: i / 5, fluff: fluff * this.box.union(geo.boundingBox ?? (geo.computeBoundingBox(), geo.boundingBox)).max.y, bump: 0 })); f.bind(skeleton, new M4()); f.receiveShadow = true; f.frustumCulled = false; this.root.add(f) }
       geo.computeBoundingBox(); this.box.union(geo.boundingBox)
-      if (!p.noFace) this.headParts.push(...parts.filter(x => x.op !== 'paint' && ['head', 'jaw', 'neck'].includes(x.bone)))
     }
     this.height = this.box.max.y; this.length = Math.max(this.box.max.z - this.box.min.z, this.box.max.x - this.box.min.x)
     this.leg = J.legL ? Math.max(.05, J.legL[1] - J.footL[1]) : this.height * .4
@@ -101,12 +98,13 @@ export class Actor {
     if (e) {
       const at = [].concat(Array.isArray(e.at[0]) ? e.at : [e.at, [-e.at[0], e.at[1], e.at[2]]]), size = [].concat(e.size ?? .05), s = [size[0], size[1] ?? size[0], size[2] ?? size[0]]
       const frame = { right: new V3(1, 0, 0), up: new V3(0, 1, 0), dir: new V3(0, 0, 1), reach: s[1] * 4 }
+      this.eyes = buildEyes(e, put)
       at.forEach((p, i) => {
-        const side = p[0] < 0 ? -1 : 1, g = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 36), eyeMaterial(e)); g.scale.set(...s); g.rotation.y = side * (e.turn ?? 0) * rad; g.userData.side = at.length > 1 ? side : 0; put(g, new V3(...p)); g.castShadow = false; g.receiveShadow = true; this.eyes.push(g)
+        const side = p[0] < 0 ? -1 : 1
         if (f.brows !== false) {
-          const b = f.brows ?? {}, w = s[0] * (b.width ?? 1.15), th = s[1] * (b.size ?? .2), pts = [-1, -.5, 0, .5, 1].map(u => [u * w, .22 * w * (1 - u * u), 0]), group = new THREE.Group()
-          const geo = sculptGeometry(pts.slice(1).map((q, j) => ({ shape: 'limb', from: pts[j], to: q, r0: th * (j ? 1 : .55), r1: th * (j < 3 ? 1 : .5) })), { blend: th, detail: .8 }).geo; geo.deleteAttribute('color')
-          group.add(new THREE.Mesh(geo, mat(b.color ?? '#4a3020', b.mat ?? 'plain'))); group.userData = { side, base: null }
+          const b = f.brows ?? {}, full = u => u < -.6 ? mix(.7, 1, (u + 1) / .4) : mix(1, .22, smooth(-.3, 1, u)), w = s[0] * (b.width ?? 1.15), th = s[1] * (b.size ?? .2), group = new THREE.Group(), geo = buildBrow(b, w, th)
+          if (side < 0) { geo.scale(-1, 1, 1); const I = geo.index.array; for (let i = 0; i < I.length; i += 3) [I[i], I[i + 1]] = [I[i + 1], I[i]]; geo.computeVertexNormals() }
+          group.add(new THREE.Mesh(geo, mat('#ffffff', 'strand', { vertexColors: true }))); group.userData = { side, base: null }
           const c = new V3(p[0], p[1] + s[1] * (b.gap ?? 1.35), p[2]), q = this.project(0, 0, { ...frame, at: c, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) }, th * .35)
           put(group, q); group.rotation.y = side * ((e.turn ?? 0) + 12) * rad; Object.assign(group.userData, { c, H, th, size: s[1], frame: { ...frame, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) } }); group.children[0].castShadow = false; this.brows.push(group)
         }
@@ -114,29 +112,9 @@ export class Actor {
     }
     const m = f.mouth
     if (m) {
-      const dir = new V3(...(m.dir ?? [0, 0, 1])).normalize(), right = new V3(1, 0, 0), up = new V3().crossVectors(dir, right).normalize(); if (up.y < 0) up.negate()
-      this.mouth = { ...m, at: new V3(...m.at), dir, right, up, w: (m.width ?? .1) / 2, reach: Math.max(.04, (m.width ?? .1) * 1.6), H }
-      const NU = 26, NV = 9, grid = new THREE.BufferGeometry(), n = (NU + 1) * (NV + 1), idx = []
-      for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = i * (NV + 1) + j, b = a + NV + 1; idx.push(a, a + 1, b, b, a + 1, b + 1) }
-      grid.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); grid.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); grid.setIndex(idx)
-      const lip = new THREE.BufferGeometry(), L = (NU + 1) * 2, ln = L * 2, li = []; for (let i = 0; i < L; i++) { const a = i * 2, b = ((i + 1) % L) * 2; li.push(a, a + 1, b, b, a + 1, b + 1) }
-      lip.setAttribute('position', new THREE.BufferAttribute(new Float32Array(ln * 3), 3)); lip.setIndex(li)
-      const inner = new THREE.Mesh(grid, new THREE.MeshBasicMaterial({ vertexColors: true, side: 2 })), edge = new THREE.Mesh(lip, new THREE.MeshBasicMaterial({ color: m.lip ?? '#6b2f2a', side: 2 }))
-      for (const x of [inner, edge]) { x.frustumCulled = false; x.position.copy(H).negate(); head.add(x) } Object.assign(this.mouth, { NU, NV, inner, edge })
+      this.mouth = { at: this.lips?.O ?? new V3(...m.at), H }
+      if (this.lips) { const [up, low] = buildTeeth(m, this.lips), back = this.lips.O.clone().addScaledVector(this.lips.dir, -this.lips.W * 2.4); this.jaw = new THREE.Group(); this.jaw.position.copy(back).sub(H); low.position.copy(back).negate(); this.jaw.add(low); up.position.copy(H).negate(); head.add(up, this.jaw) }
     }
-  }
-  drawMouth(smile, open, wide) {
-    const f = this.mouth; if (!f) return
-    const { NU, NV, w } = f, W = w * wide, O = Math.max(0, open) * w * 1.25, eps = Math.max(.0015, w * .03), up = [], low = [], P = f.inner.geometry.attributes.position, C = f.inner.geometry.attributes.color, th = w * (f.lipSize ?? .1)
-    for (let i = 0; i <= NU; i++) { const u = i / NU * 2 - 1, b = smile * w * .55 * (u * u - .35), r = Math.sqrt(Math.max(0, 1 - Math.abs(u) ** 2.4)); up.push([u * W, b + O * .32 * r]); low.push([u * W, b - O * .78 * r]) }
-    const tooth = new Color(f.teeth ?? '#fffaf0'), dark = new Color('#3a0d12'), tongue = new Color('#d9696b'), q = new Color(), gap = O / w
-    for (let i = 0; i <= NU; i++) for (let j = 0; j <= NV; j++) {
-      const v = j / NV, u = i / NU * 2 - 1, p = this.project(up[i][0], mix(up[i][1], low[i][1], v), f, eps), k = i * (NV + 1) + j
-      P.setXYZ(k, p.x, p.y, p.z); q.copy(dark); if (f.teeth !== false && v < .24 && gap > .22 && Math.abs(u) < .86) q.copy(tooth); else if (v > .62 + .25 * u * u) q.copy(tongue); C.setXYZ(k, q.r, q.g, q.b)
-    }
-    P.needsUpdate = C.needsUpdate = true; f.inner.visible = gap > .03
-    const ring = [...up, ...low.reverse()], E = f.edge.geometry.attributes.position, n = ring.length
-    ring.forEach(([x, y], i) => { const u = x / (W || 1), t = th * (1 - .55 * u * u), top = i < n / 2 ? 1 : -1, a = this.project(x, y + top * t, f, eps * 2.2), b = this.project(x, y - top * t * .35, f, eps * 2.2); E.setXYZ(i * 2, a.x, a.y, a.z); E.setXYZ(i * 2 + 1, b.x, b.y, b.z) }); E.needsUpdate = true
   }
 
   // ---------------------------------------------------------------- directions, called by the scene
@@ -196,6 +174,7 @@ export class Actor {
     // standing: breath and slow shifts of weight
     const br = Math.sin(t * 1.9 + sd), sway = Math.sin(t * .63 + sd)
     rot('chest', br * .9 * (1 - go), 0, 0); rot('neck', -br * .5); c.hips.y += br * .004 * L; if (!quad) { c.hips.x += sway * .02 * L * (1 - go); rot('hips', 0, 0, sway * .8 * (1 - go)); rot('chest', 0, 0, -sway * 1.2 * (1 - go)) }
+    for (const b in this.def.relax ?? {}) rot(b, ...this.def.relax[b])
     // walking and running
     const two = ph * 2 * Math.PI, bob = quad ? 1 : 2
     c.hips.y += go * L * (-.035 - .05 * run + (.03 + .07 * run) * Math.cos(two * bob + (run > .5 ? Math.PI : 0)))
@@ -214,6 +193,7 @@ export class Actor {
     B.hips.position.copy(B.hips.userData.rest).add(c.hips)
     this.loose(t, c, acc, yaw, go, M)
     this.aim(t, c, talk)
+    if (B.indexL) for (const [s, k] of [['L', 1], ['R', -1]]) { const held = this.events.hold.reduce((m, o) => o.by === s ? Math.max(m, smooth(o.t0 - .3, o.t0, t) * (1 - smooth(o.t1, o.t1 + .2, t))) : m, 0), idle = .1 * Math.sin(t * .9 + sd + k), g = c.grip?.[s], base = [.24 + idle, .36 + idle * .8, .18].map((v, i) => mix(mix(v, [.02, .05, -.1][i], talk * .7), [1, 1.1, .75][i], held)), [i1, r1, th] = base.map((v, i) => g ? mix(v, g[i], g[3]) : v); B['index' + s].rotation.z = -k * i1 * .9; B['index2' + s].rotation.z = -k * i1 * 1.15; B['fingers' + s].rotation.z = -k * r1 * .9; B['fingers2' + s].rotation.z = -k * r1 * 1.15; B['thumb' + s].rotation.set(0, -k * th, -k * th * .3) }
     this.root.updateMatrixWorld(true)
     this.limbs(t, c, ph, go, run, v)
     this.root.updateMatrixWorld(true)
@@ -270,15 +250,17 @@ export class Actor {
   }
   expression(t, c, talk, M) {
     const j = Math.floor(t / 2.7 + this.seed * .37), f = (t / 2.7 + this.seed * .37 - j) * 2.7, at = .4 + 1.6 * noise(j * 5.7, this.seed), bl = Math.max(0, 1 - Math.abs(f - at) / .1), twice = noise(j * 9.1, 3) > .7 ? Math.max(0, 1 - Math.abs(f - at - .28) / .1) : 0, shut = this.stage.calm ? c.blink : clamp(Math.max(bl, twice, c.blink))
-    for (const e of this.eyes) {
-      const u = e.material.userData.u, side = e.userData.side, turn = e.rotation.y, y = this.eyeDir[0] - turn * .82, x = this.eyeDir[1]; u.uGaze.value.set(Math.sin(y) * Math.cos(x), -Math.sin(x), Math.cos(y) * Math.cos(x))
-      u.uTop.value = mix(1.02 - M[2] * 1.5, -.42, shut); u.uLow.value = mix(-1.05 + M[3] * 1.15, -.46, shut); u.uTilt.value = side * M[1] * .42 * -1 * (1 - shut)
-    }
+    const merry = c.merry ?? 0
+    for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.16, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.12, shut), M[1] * .3 * (1 - shut * .7)) }
     for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, M[1]) * size * .22, (M[0] * .5 - Math.max(0, M[1]) * .3 + talk * .12) * size, 0)) }, th * .35)).sub(H); b.rotation.z = side * M[1] * 26 * rad }
     let blow = 0; for (const [a, b] of this.events.breath) blow = Math.max(blow, smooth(a - .2, a, t) * smooth(b + .25, b, t))
-    const open = Math.max(blow * .7, M[5] * (1 - .5 * talk), talk * .85, c.mouth), round = talk > .05 ? mix(.72, 1.12, noise(t * 7, this.seed)) : 1
+    const open = Math.max(blow * .7, M[5] * (1 - .5 * talk), talk * .8, c.mouth), round = talk > .05 ? noise(t * 7, this.seed) : .5, w = this.shape = Object.fromEntries(SHAPES.map(n => [n, 0]))
     if (this.bones.jaw) this.bones.jaw.rotation.x = open * 24 * rad
-    this.drawMouth(M[4] * (1 - talk * .35), this.bones.jaw && this.def.face.mouth?.jawOnly ? 0 : open, M[6] * round)
+    const v = this.spoken?.(t); w.close = 1 - smooth(0, .16, open); w.open = open * .95
+    if (v) { for (const k in v) w[k] = v[k]; w.open = Math.max(w.open * .25, v.open); w.close = Math.max(v.close ?? 0, 1 - smooth(0, .1, w.open + (v.upper ?? 0))) } else { w.narrow = talk * smooth(.45, .1, round) * .9; w.wide = talk * smooth(.55, .9, round) * .8 }
+    const happy = Math.max(0, M[4]) * (1 - talk * .3), odd = this.def.face.crooked ?? .12; w.smileL = happy * (1 + odd); w.smileR = happy * (1 - odd); w.frown = Math.max(0, -M[4]) * (1 - talk * .3); w.wide += (M[6] - 1) * .8; if (w.wide < 0) { w.narrow -= w.wide; w.wide = 0 } if (M[4] > .8) w.upper = Math.max(w.upper, .25 * open)
+    for (const m of this.faces) SHAPES.forEach((n, i) => { m.morphTargetInfluences[i] = w[n] })
+    if (this.jaw) { this.jaw.rotation.x = w.open * .16 * this.lips.gape; this.jaw.position.y = this.jaw.userData.y ??= this.jaw.position.y; this.jaw.position.y -= w.open * this.lips.W * .62 * this.lips.gape; this.jaw.position.z = (this.jaw.userData.z ??= this.jaw.position.z) - this.lips.W * .4 * (1 - smooth(0, .22, w.open)) }
   }
 }
 const env = (a, t) => smooth(0, a.ease ?? .3, t - a.t) * (1 - smooth(a.for - (a.ease ?? .3), a.for, t - a.t))
@@ -297,20 +279,21 @@ function solve(A, B, C, target, pole, w) {
 
 // ------------------------------------------------------------ things a character can do. low: how far the head drops
 
+const grip = (c, s, g, w) => { (c.grip ??= {})[s] = [...g, w] }
 const both = (c, f) => { f('L', 1); f('R', -1) }
 export const ACTS = {
-  wave: { time: 2, f: (c, w, u, a) => { const k = a.hand === 'L' ? 1 : -1; c.arm[a.hand] = { local: [k * .45, .72, .3], shake: [.16 * Math.sin(u * 11), 0, 0], w }; c.rot('head', 0, 0, -k * 5 * w) } },
-  point: { time: 2, f: (c, w, u, a) => { const p = c.actor.stage.point(a.at, c.t, true); c.arm[a.hand] = p ? { world: p, w } : { local: [0, .05, .97], w }; c.rot('chest', 3 * w) } },
-  reach: { time: 1.6, f: (c, w, u, a) => { const p = c.actor.stage.point(a.at, c.t, true); c.arm[a.hand] = p ? { world: p, w } : { local: [0, -.1, .92], w }; c.rot('chest', 14 * w); if (a.both) c.arm[a.hand === 'L' ? 'R' : 'L'] = { ...c.arm[a.hand] } } },
+  wave: { time: 2, f: (c, w, u, a) => { const k = a.hand === 'L' ? 1 : -1; grip(c, a.hand, [-.05, -.05, -.35], w); c.arm[a.hand] = { local: [k * .45, .72, .3], shake: [.16 * Math.sin(u * 11), 0, 0], w }; c.rot('head', 0, 0, -k * 5 * w) } },
+  point: { time: 2, f: (c, w, u, a) => { grip(c, a.hand, [-.02, 1.35, .9], w); const p = c.actor.stage.point(a.at, c.t, true); c.arm[a.hand] = p ? { world: p, w } : { local: [0, .05, .97], w }; c.rot('chest', 3 * w) } },
+  reach: { time: 1.6, f: (c, w, u, a) => { grip(c, a.hand, [.05, .08, -.3], w); const p = c.actor.stage.point(a.at, c.t, true); c.arm[a.hand] = p ? { world: p, w } : { local: [0, -.1, .92], w }; c.rot('chest', 14 * w); if (a.both) c.arm[a.hand === 'L' ? 'R' : 'L'] = { ...c.arm[a.hand] } } },
   pickup: { time: 1.8, low: .4, f: (c, w, u, a) => { c.hips.y -= c.L * .42 * w; c.rot('hips', 26 * w); c.rot('chest', 26 * w); c.arm[a.hand] = { local: [0, -.95, .3], w } } },
-  cheer: { time: 2, f: (c, w, u) => { both(c, (s, k) => { c.arm[s] = { local: [k * .4, .82, .12], shake: [0, .08 * Math.sin(u * 13), 0], w } }); c.rot('chest', -7 * w); c.hips.y += c.L * .1 * Math.abs(Math.sin(u * 6.5)) * w; c.air = 1 } },
+  cheer: { time: 2, f: (c, w, u) => { both(c, (s, k) => { grip(c, s, [1.25, 1.35, .8], w); c.arm[s] = { local: [k * .4, .82, .12], shake: [0, .08 * Math.sin(u * 13), 0], w } }); c.rot('chest', -7 * w); c.hips.y += c.L * .1 * Math.abs(Math.sin(u * 6.5)) * w; c.air = 1 } },
   clap: { time: 2, f: (c, w, u) => both(c, (s, k) => { c.arm[s] = { local: [-k * (.28 - .2 * Math.abs(Math.sin(u * 9))), -.2, .62], w } }) },
-  shrug: { time: 1.5, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [k * .5, -.42, .5], w } }); c.rot('head', 0, 0, 9 * w) } },
+  shrug: { time: 1.5, f: (c, w) => { both(c, (s, k) => { grip(c, s, [-.02, 0, -.35], w); c.arm[s] = { local: [k * .5, -.42, .5], w } }); c.rot('head', 0, 0, 9 * w) } },
   think: { time: 2.4, f: (c, w, u, a) => { const k = a.hand === 'L' ? 1 : -1; c.arm[a.hand] = { local: [-k * .28, .16, .42], w }; c.rot('head', -4 * w, 0, k * 8 * w) } },
   hug: { time: 2.4, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .05, -.12, .8], w } }); c.rot('chest', 8 * w); c.rot('head', 6 * w, 0, 8 * w); c.blink = Math.max(c.blink, w) } },
   give: { time: 2, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .16, -.22, .82], w } }); c.rot('chest', 6 * w) } },
-  hips: { time: 3, f: (c, w) => both(c, (s, k) => { c.arm[s] = { local: [k * .12, -.72, -.02], w } }) },
-  cover: { time: 2, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .16, .26, .42], w } }); c.rot('head', 14 * w) } },
+  hips: { time: 3, f: (c, w) => both(c, (s, k) => { grip(c, s, [1.1, 1.2, .7], w); c.arm[s] = { local: [k * .12, -.72, -.02], w } }) },
+  cover: { time: 2, f: (c, w) => { both(c, (s, k) => { grip(c, s, [.05, .1, 0], w); c.arm[s] = { local: [-k * .16, .26, .42], w } }); c.rot('head', 14 * w) } },
   nod: { time: 1.1, f: (c, w, u) => c.rot('head', 13 * w * Math.sin(u * 11)) },
   shake: { time: 1.3, f: (c, w, u) => c.rot('head', 0, 20 * w * Math.sin(u * 11)) },
   tilt: { time: 2, f: (c, w) => c.rot('head', 0, 0, 16 * w) },

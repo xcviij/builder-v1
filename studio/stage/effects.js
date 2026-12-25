@@ -49,6 +49,8 @@ export function effect(kind, t0, { from, to, last = .8, size = 1, amount = 1, se
   const m = overlay(new THREE.MeshBasicMaterial({ transparent: true, fog: !adds, map: shape(form), blending: adds ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide }), true)
   const im = new THREE.InstancedMesh(g, m, n), M = new THREE.Matrix4(), q = new THREE.Quaternion(), z = new THREE.Quaternion(), Z = new V3(0, 0, 1), c = new Color(); im.frustumCulled = false; im.layers.set(1); object.add(im); im.setColorAt(0, c)
   const light = adds && kind !== 'sparks' ? new THREE.PointLight(C[Math.min(1, C.length - 1)], 0, 5 * Math.sqrt(size), 1.8) : null; if (light) object.add(light)
+  im.userData.shape = form === 'dot' ? kind : form; im.userData.adds = adds
+  const E = new THREE.Matrix4(), cc = new Color(); im.userData.cloud = () => { const o = []; for (let i = 0; i < n; i++) { const a = fade.getX(i); if (a < .004) continue; im.getMatrixAt(i, E); im.getColorAt(i, cc); const e = E.elements; o.push(e[12], e[13], e[14], Math.hypot(e[0], e[1], e[2]), cc.r, cc.g, cc.b, a) } return o }
   return { object, step(t, cam) {
     const on = t >= t0 && t < t0 + last + life; im.visible = on; if (light) light.intensity = 0
     if (!on) return

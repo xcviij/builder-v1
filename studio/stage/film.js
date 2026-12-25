@@ -1,7 +1,7 @@
 // The stage: light, sky, lenses and shots. Loads the code Claude wrote and renders any moment of it.
 import * as THREE from './three.module.js'
 import { depth, effect, EFFECTS, overlay } from './effects.js'
-import { makeKit, look, LOOKS, time, setRim, setKey, clamp, mix, smooth, rng, noise } from './kit.js'
+import { makeKit, setDesign, design, quality, look, LOOKS, time, setRim, setKey, clamp, mix, smooth, rng, noise } from './kit.js'
 import { Actor, character, moods, ACTS } from './actor.js'
 
 const { Vector3: V3, Color } = THREE, rad = Math.PI / 180
@@ -64,13 +64,14 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
 
   /** spec: {style, world, cast: {name: code}, scene, duration, lines, talk, move, air, seed, mode} */
   load(spec) {
-    Object.keys(look).forEach(k => delete look[k]); Object.assign(look, LOOKS[spec.style] ?? LOOKS.animated)
+    Object.keys(look).forEach(k => delete look[k]); Object.assign(look, LOOKS[spec.style] ?? LOOKS.animated); setDesign(spec.design); if (!look.toon && !look.mono) Object.assign(look, design.look)
+    Object.assign(quality, spec.film ? { detail: 1.2, hair: 1.7, film: true } : { detail: 1, hair: spec.quick ? .45 : 1, film: false })
     this.spec = spec; this.scene = new THREE.Scene(); this.actors = {}; this.held = new Map(); this.effects = []; this.shots = []; this.updates = []; this.T = spec.duration; this.move = spec.move
-    const kit = this.kit = makeKit()
+    const kit = this.kit = makeKit(spec.tweaks); this.controls = { world: kit.controls, cast: {} }
     if (spec.world) run(spec.world, 'build', 'the place')(kit); else studio(kit)
     this.scene.add(kit.group); this.light(kit)
     const names = Object.keys(spec.cast ?? {})
-    names.forEach((n, i) => { const def = run(spec.cast[n].code, 'build', n)({ ...kit, character }); const a = this.actors[n] = new Actor(n, character(def), i + 1 + (spec.seed ?? 0) % 7); a.root.scale.setScalar((spec.cast[n].height ?? a.height) / a.height); a.ground = (x, z) => { const y = kit.ground(x, z); return Number.isFinite(y) ? y : 0 }; a.tall = a.height * a.root.scale.x; a.long = a.length * a.root.scale.x; this.scene.add(a.root); if (spec.talk?.[n]) a.talk = spec.talk[n] })
+    names.forEach((n, i) => { const own = makeKit(spec.cast[n].tweaks), def = run(spec.cast[n].code, 'build', n)({ ...own, character }); this.controls.cast[n] = own.controls; const a = this.actors[n] = new Actor(n, character(def), i + 1 + (spec.seed ?? 0) % 7); a.root.scale.setScalar((spec.cast[n].height ?? a.height) / a.height); a.ground = (x, z) => { const y = kit.ground(x, z); return Number.isFinite(y) ? y : 0 }; a.tall = a.height * a.root.scale.x; a.long = a.length * a.root.scale.x; this.scene.add(a.root); if (spec.talk?.[n]) a.talk = spec.talk[n] })
     this.lines = spec.lines ?? []
     if (spec.scene) run(spec.scene, 'direct', 'the scene')(kit, this.api())
     else names.forEach((n, i) => this.actors[n].place((i - (names.length - 1) / 2) * 1.2, 0))
@@ -106,6 +107,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
   light(kit) {
     const o = kit.sky_ ?? { time: 'day' }, d = SKIES[o.time] ?? SKIES.day, v = { top: o.top ?? d[0], horizon: o.horizon ?? d[1], ground: o.ground ?? d[2], sun: o.sun ?? d[3], power: o.power ?? d[4], height: o.height ?? d[5], side: o.side ?? d[6], fill: o.fill ?? d[7], fog: o.fog ?? d[8], exposure: o.exposure ?? d[9], stars: o.stars ?? d[12], clouds: o.clouds ?? .5 }
     if (kit.inside) { const s = kit.inside.window; v.side = s === 'left' ? -78 : s === 'right' ? 78 : 170; v.height = clamp(v.height, 22, 34); v.power *= 1.5; v.fog = 0 }
+    this.skyInfo = { ...v, top: new Color(v.top).toArray(), horizon: new Color(v.horizon).toArray(), ground: new Color(v.ground).toArray(), sun: new Color(v.sun).toArray(), rim: new Color(d[10]).toArray(), rimPower: d[11], time: o.time }
     this.sunDir = new V3(Math.sin(v.side * rad) * Math.cos(v.height * rad), Math.sin(v.height * rad), Math.cos(v.side * rad) * Math.cos(v.height * rad)); this.expose = v.exposure; if (look.toon) { v.power *= .72; }
     setRim(d[10], d[11]); setKey(v.horizon, kit.inside ? .16 : { dusk: .5, night: .5, sunset: .28, storm: .25, dawn: .18, overcast: .1 }[o.time] ?? .07)
     const u = { a: { value: new Color(v.top) }, b: { value: new Color(v.horizon) }, g: { value: new Color(v.ground) }, s: { value: new Color(v.sun) }, d: { value: this.sunDir }, uT: time, st: { value: v.stars }, cl: { value: v.clouds }, moon: { value: v.stars > .3 ? 1 : 0 }, env: { value: 0 } }
@@ -187,7 +189,12 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
   }
   floor(p) { const y = this.kit.ground(p.x, p.z); return Number.isFinite(y) ? y : 0 }
   shotAt(t) { let i = 0; while (i + 1 < this.shots.length && this.shots[i + 1].t <= t) i++; return this.shots[i] }
-  camAt(t) { const s = this.shotAt(t); if (!s.yaw && !s.from) return { pos: new V3(0, 1.5, 6), at: new V3(0, 1, 0), fov: 32, focus: 6, H: 3 }; return this.compute(s, t) }
+  camAt(t) {
+    const s = this.shotAt(t); if (!s.yaw && !s.from) return { pos: new V3(0, 1.5, 6), at: new V3(0, 1, 0), fov: 32, focus: 6, H: 3 }
+    const c = this.compute(s, t); let best = null // the eyes are what must be sharp
+    for (const a of s.actors?.length ? s.actors : this.list ?? []) { const h = a.headAt(t), d = h.distanceTo(c.pos), off = Math.abs(d - c.focus); if (off < a.tall * .45 && (!best || off < best.off)) { const e = a.eyes?.length ? a.eyes.reduce((v, x) => v.add(x.getWorldPosition(new V3())), new V3()).divideScalar(a.eyes.length) : h, ahead = c.at.clone().sub(c.pos).normalize(); best = { off, d: e.sub(c.pos).dot(ahead) - (a.eyes?.[0]?.userData.R ?? 0) * a.root.scale.x } } }
+    if (best) c.focus = Math.max(.1, best.d); return c
+  }
 
   // ---------------------------------------------------------------- one frame
 
@@ -241,7 +248,8 @@ function studio(k) { k.sky({ time: 'day', top: '#dfe3e8', horizon: '#f3f1ec', gr
 function soft() { const d = new Uint8Array(32 * 32 * 4); for (let i = 0; i < 1024; i++) { const r = Math.hypot(i % 32 - 15.5, (i >> 5) - 15.5) / 15.5; d.set([255, 255, 255, 255 * smooth(1, .15, r)], i * 4) } const t = new THREE.DataTexture(d, 32, 32); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t }
 function air(kind, asp) {
   const D = { snow: [500, '#ffffff', .035, -1, .35, 1], rain: [700, '#c9dcf2', .02, -11, -.8, .5], dust: [130, '#ffe9c0', .013, .05, .1, .7], embers: [120, '#ff9a3c', .02, .7, .3, 3], fireflies: [60, '#dcff7a', .04, .04, .15, 2] }[kind]; if (!D) return null
-  const [n, color, size, fall, drift, bright] = D, r = rng(9), rainy = kind === 'rain', g = rainy ? new THREE.PlaneGeometry(.006, .42) : new THREE.PlaneGeometry(size * 2, size * 2), im = new THREE.InstancedMesh(g, overlay(new THREE.MeshBasicMaterial({ color: new Color(color).multiplyScalar(bright), transparent: true, opacity: rainy ? .35 : kind === 'snow' ? .95 : .6, depthWrite: false, fog: false, map: rainy ? null : soft() })), n), P = [...Array(n)].map(() => [r(), r(), r(), r()]), M = new THREE.Matrix4(); im.frustumCulled = false; im.layers.set(1)
+  const [n, color, size, fall, drift, bright] = D, r = rng(9), rainy = kind === 'rain', g = rainy ? new THREE.PlaneGeometry(.006, .42) : new THREE.PlaneGeometry(size * 2, size * 2), im = new THREE.InstancedMesh(g, overlay(new THREE.MeshBasicMaterial({ color: new Color(color).multiplyScalar(bright), transparent: true, opacity: rainy ? .35 : kind === 'snow' ? .95 : .6, depthWrite: false, fog: false, map: rainy ? null : soft() })), n), P = [...Array(n)].map(() => [r(), r(), r(), r()]), M = new THREE.Matrix4(); im.frustumCulled = false; im.layers.set(1); im.userData.shape = kind; im.userData.adds = kind === 'embers' || kind === 'fireflies'
+  const cc = new Color(color).multiplyScalar(bright).toArray(), E = new THREE.Matrix4(); im.userData.cloud = () => { const o = []; for (let i = 0; i < n; i++) { im.getMatrixAt(i, E); const e = E.elements, s = Math.hypot(e[0], e[1], e[2]); if (s > 1e-3) o.push(e[12], e[13], e[14], s * size, ...cc, im.material.opacity) } return o }
   im.userData.step = (t, c) => { const s = clamp(c.H * 1.1, 2.5, 14), q = new THREE.Quaternion(), f = c.at.clone().sub(c.pos).setY(0).normalize(); q.setFromUnitVectors(new V3(0, 0, 1), f.clone().negate()); const w = (x, a) => ((x % a) + a) % a - a / 2, o = c.pos.clone().addScaledVector(f, s * .75)
     P.forEach(([a, b, d, e], i) => { const x = w(a * s * 2 + drift * t + Math.sin(t * .9 + e * 20) * .18 - o.x, s * 2), y = w(b * s * 1.6 + fall * t * (.7 + e * .6) + (rainy ? 0 : Math.sin(t * .7 + e * 30) * .08) - o.y, s * 1.6), z = w(d * s * 1.5 + drift * .4 * t - o.z, s * 1.5), tw = kind === 'fireflies' || kind === 'embers' ? .35 + .65 * Math.max(0, Math.sin(t * 2.3 + e * 40)) : 1, k = (.6 + e * .8) * tw * Math.min(1, s / 5); M.compose(new V3(o.x + x, o.y + y, o.z + z), q, new V3(k, rainy ? 1 : k, k)); im.setMatrixAt(i, M) }); im.instanceMatrix.needsUpdate = true }
   return im

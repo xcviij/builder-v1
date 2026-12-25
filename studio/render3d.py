@@ -25,7 +25,7 @@ HOME = "http://stage.invalid/"
 RULES = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; "
          "connect-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'")
 FILES = {"": ("index.html", "text/html"), **{n: (n, "text/javascript") for n in (
-    "kit.js", "actor.js", "effects.js", "film.js", "three.module.js", "three.core.js")}}
+    "kit.js", "designs.js", "face.js", "groom.js", "people.js", "animals.js", "actor.js", "effects.js", "export.js", "film.js", "three.module.js", "three.core.js")}}
 # Nothing gets out: no names resolve, everything else goes to a closed door, and calls between browsers may only use that door.
 CLOSED = ["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",
@@ -272,6 +272,15 @@ def work(job: dict) -> None:
                     files.append(str(Path(job["folder"]) / f"{i:02}.jpg"))
                     Path(files[-1]).write_bytes(base64.b64decode(data))
                 say(files=files, notes=call("() => studio.check()") if job.get("check") else [], gpu=gpu)
+                return
+            if job["kind"] == "pack":
+                made = call("a => studio.pack(...a)", [spec, job["fps"], job.get("times")])
+                step, base = 3 << 20, Path(job["files"][0])
+                with base.with_suffix(".bin").open("wb") as f:
+                    for i in range(-(-made["bytes"] // step)):
+                        f.write(base64.b64decode(call("a => studio.chunk(...a)", [i, step])))
+                base.write_text(made["json"], encoding="utf-8")
+                say(files=[str(base)], notes=[], gpu=gpu)
                 return
             call("s => studio.load(s)", spec)
             (first, last), dest = job["range"], job["files"][0]

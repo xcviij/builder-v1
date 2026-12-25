@@ -1,5 +1,9 @@
 // The building kit: sculpting, materials, nature and buildings. Everything is a pure function of its inputs.
+import { design, setDesign, DESIGNS } from './designs.js'
 import * as THREE from './three.module.js'
+import { mouthDistance } from './face.js'
+import { CHOICES, person } from './people.js'
+import { ANIMAL_CHOICES, animal } from './animals.js'
 
 const { Vector3: V3, Color } = THREE
 export const time = { value: 0 }
@@ -25,6 +29,7 @@ export const LOOKS = {
   pixel: { pixel: 200, toon: [.45, .75, 1], sat: 1.2, contrast: 1.08, ao: .4, bloom: .1, dof: 0, hold: 2 },
 }
 export const look = { ...LOOKS.animated }
+export { design, setDesign, DESIGNS }
 
 // ------------------------------------------------------------ materials
 
@@ -35,29 +40,33 @@ float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
  mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),f.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),f.x),f.y),f.z);}`
 //        roughness, metalness, noise size, color variation, bump, stretch, rim
 const KINDS = {
-  plain: [.6, 0, 6, .05, 0, [1, 1, 1], .6], skin: [.55, 0, 40, .035, .1, [1, 1, 1], 1], fur: [.95, 0, 60, .1, .3, [1, .3, 1], 1],
+  plain: [.6, 0, 6, .05, 0, [1, 1, 1], .6], skin: [.55, 0, 40, .035, .1, [1, 1, 1], .45], fur: [.95, 0, 60, .1, .3, [1, .3, 1], 1],
   feather: [.8, 0, 38, .14, .5, [1, .3, 1], 1.2], scale: [.42, 0, 30, .2, .55, [1, 1, 1], .8], cloth: [.92, 0, 160, .08, .55, [1, .3, 1], .9],
   wool: [1, 0, 60, .14, .6, [1, .6, 1], .8], leather: [.55, 0, 45, .1, .4, [1, 1, 1], .5], rubber: [.3, 0, 8, .03, 0, [1, 1, 1], .5],
-  hair: [.65, 0, 60, .16, .6, [1, .12, 1], .6], wood: [.75, 0, 9, .24, .5, [2.4, .22, 2.4], .3], stone: [.95, 0, 5, .24, .9, [1, 1, 1], .3],
+  hair: [.65, 0, 60, .16, .6, [1, .12, 1], .6], strand: [.42, 0, 3, 0, 0, [1, 1, 1], .35], wood: [.75, 0, 9, .24, .5, [2.4, .22, 2.4], .3], stone: [.95, 0, 5, .24, .9, [1, 1, 1], .3],
   plaster: [.95, 0, 4, .09, .3, [1, 1, 1], .2], metal: [.32, .9, 14, .07, .1, [1, 1, 1], .3], gold: [.25, 1, 14, .05, .05, [1, 1, 1], .3],
   leaf: [.7, 0, 5, .2, .2, [1, 1, 1], .25], earth: [1, 0, 2.2, .24, .7, [1, 1, 1], .2], snow: [.75, 0, 3, .05, .35, [1, 1, 1], .5],
   sand: [1, 0, 9, .1, .5, [1, 1, 1], .2], glass: [.06, 0, 3, 0, 0, [1, 1, 1], .8], food: [.5, 0, 22, .12, .3, [1, 1, 1], .5],
+  plush: [1, 0, 85, .12, .55, [1, 1, 1], 1.1], felt: [1, 0, 120, .13, .55, [1, .6, 1], .7], putty: [.6, 0, 17, .05, .42, [1, 1, 1], .5], vinyl: [.24, 0, 4, 0, 0, [1, 1, 1], .5], paint: [1, 0, 11, .15, .12, [1, .35, 1], .25], facet: [.8, 0, 3, 0, 0, [1, 1, 1], .2],
+  eye: [.1, 0, 3, 0, 0, [1, 1, 1], 0], iris: [.6, 0, 3, 0, 0, [1, 1, 1], 0], cornea: [.02, 0, 3, 0, 0, [1, 1, 1], .3], wet: [.25, 0, 30, .05, 0, [1, 1, 1], 0],
 }
 const ramps = {}
 const ramp = steps => ramps[steps] ??= (() => { const d = new Uint8Array(64 * 4); for (let i = 0; i < 64; i++) { const x = i / 63, v = x < .42 ? steps[0] : x < .62 ? steps[1] : steps[2]; d.set([v * 255, v * 255, v * 255, 255], i * 4) } const t = new THREE.DataTexture(d, 64, 1); t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t })()
 
 /** mat('#c84', 'fur', {glow, opacity, double, wind, paints}) */
 export function mat(color = '#cccccc', kind = 'plain', o = {}) {
+  const was = kind; if (!o.glow && !(o.opacity < 1)) kind = (o.actor ? design.mats : design.world)?.[kind === 'strand' ? 'hair' : kind] ?? kind // what the film is made of
   const [rough, metal, size, vary, bump, stretch, rim] = KINDS[kind] ?? KINDS.plain
-  const p = { color: new Color(color), vertexColors: !!o.vertexColors, side: o.double || kind === 'leaf' ? THREE.DoubleSide : THREE.FrontSide }
+  const p = { color: new Color(color), vertexColors: !!o.vertexColors, flatShading: kind === 'facet', side: o.double || was === 'leaf' ? THREE.DoubleSide : THREE.FrontSide }
   if (o.glow) { p.emissive = new Color(color); p.emissiveIntensity = o.glow }
   const alpha = o.opacity ?? (kind === 'glass' ? .35 : 1)
   if (alpha < 1) { p.transparent = true; p.opacity = alpha; p.depthWrite = false }
-  const toon = look.toon && metal < .5
+  if (kind === 'cornea') p.blending = THREE.AdditiveBlending // only its reflections are seen
+  const toon = look.toon && metal < .5 && kind !== 'cornea'
   const m = toon ? new THREE.MeshToonMaterial({ ...p, gradientMap: ramp(look.toon) })
     : rough >= .9 && !look.clay && o.rough === undefined ? new THREE.MeshLambertMaterial(p) // matte things need no reflections
-    : new THREE.MeshStandardMaterial({ ...p, roughness: o.rough ?? (look.clay ? Math.max(.62, rough * .8) : rough), metalness: look.clay ? 0 : metal })
-  const puff = alpha < .5 && kind !== 'glass' // smoke, steam and mist have soft edges
+    : new THREE.MeshStandardMaterial({ ...p, roughness: (kind === was ? o.rough : undefined) ?? (look.clay ? Math.max(.62, rough * .8) : rough), metalness: look.clay ? 0 : metal })
+  const puff = alpha < .5 && kind !== 'glass' && kind !== 'cornea' // smoke, steam and mist have soft edges
   const paints = (o.paints ?? []).slice(0, 16), amount = toon ? .3 : 1
   const u = {
     uT: time, uKey: keyLight, uRimC: rimColor, uRimP: rimPower, uSize: { value: size / (o.scale ?? 1) }, uVary: { value: vary * amount * (o.vary ?? 1) },
@@ -65,6 +74,7 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
     uWind: { value: o.wind ?? 0 }, uShell: { value: o.shell ?? 0 }, uFluff: { value: o.fluff ?? 0 }, uStrand: { value: o.strand ?? 330 }, uPM: { value: paints.map(x => x.m) }, uPC: { value: paints.map(x => x.c) },
   }
   m.userData.kind = kind
+  m.userData.desc = { kind, opacity: alpha, double: !!o.double, vertexColors: !!o.vertexColors, rough: kind === was ? o.rough ?? rough : rough, metal, flat: kind === 'facet', vary: o.vary ?? 1, bump: o.bump ?? 1, scale: o.scale ?? 1, wind: o.wind ?? 0, stem: !!o.stem, shell: o.shell ?? 0, fluff: o.fluff ?? 0, actor: !!o.actor, part: o.part ?? '', paints: (o.paints ?? []).slice(0, 16).map(x => ({ t: x.t, c: x.c.toArray() })) }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;varying vec3 vPlain;uniform float uT,uWind,uShell,uFluff;' + (o.shell ? 'attribute float aFluff;varying float vFl;' : ''))
@@ -88,9 +98,9 @@ diffuseColor.rgb*=1.+(grain-.5)*2.*uVary;${o.shell ? 'diffuseColor.rgb*=.72+.42*
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${kind === 'leaf' && o.rim === 0 ? 'normal=normalize(vNormal);' : ''}`) // light passes through leaves, so both sides are lit alike
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if(uBump>0.){float far=smoothstep(1.2,.25,fwidth(q.x)+fwidth(q.y)+fwidth(q.z));vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);${rough < .8 ? 'vec3 q1=q+dFdx(q),q2=q+dFdy(q);float hx=gr(q1)-grain,hy=gr(q2)-grain;' : 'float hx=dFdx(grain),hy=dFdy(grain);'}
-vec3 r1=cross(dy,normal),r2=cross(normal,dx);float det=dot(dx,r1);normal=normalize(abs(det)*normal-sign(det)*(hx*r1+hy*r2)*uBump*far*.25/uSize*2.+normal*1e-7);if(!(dot(normal,normal)>.5))normal=normalize(vNormal);}`)
-      .replace('#include <opaque_fragment>', `float fr=pow(1.-saturate(dot(normalize(vViewPosition),normalize(vPlain)*(gl_FrontFacing?1.:-1.))),3.);
-outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP;${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
+vec3 r1=cross(dy,normal),r2=cross(normal,dx);float det=dot(dx,r1);normal=normalize(abs(det)*normal-sign(det)*(hx*r1+hy*r2)*uBump*far*.25/uSize*2.+normal*1e-7);if(!(dot(normal,normal)>.5))normal=normalize(vPlain);}`)
+      .replace('#include <opaque_fragment>', `float fr=pow(1.-saturate(dot(normalize(vViewPosition),${kind === 'facet' ? 'normal' : 'normalize(vPlain)'}*(gl_FrontFacing?1.:-1.))),3.);
+outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP;${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,.36);outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
 ${puff ? 'float face=abs(dot(normalize(vViewPosition),normalize(vPlain)));diffuseColor.a*=face*face*1.5;' : ''}
 #include <opaque_fragment>`)
   }
@@ -106,6 +116,10 @@ export const setKey = (c, p) => keyLight.value.set(c).lerp(new Color('#fff'), .5
 const rad = Math.PI / 180, arr = (v, d) => Array.isArray(v) ? v : [v ?? d, v ?? d, v ?? d]
 function prepare(p) {
   const o = { op: p.op ?? 'add', shape: p.shape ?? 'ball', k: p.blend, bone: p.bone, color: new Color(p.color ?? '#cccccc'), soft: p.soft ?? .01, g: p.grow ?? 0, src: p }
+  if (o.shape === 'mouth') { const f = o.mouth = p.mouth, R = Math.max(f.W * 1.7, f.wall + f.deep * 2.1); o.lo = f.O.toArray().map(v => v - R); o.hi = f.O.toArray().map(v => v + R); return o }
+  if (o.shape === 'sheet') { o.p = p.points; o.t = p.thick ?? .004; o.lo = [0, 1, 2].map(i => Math.min(...o.p.map(q => q[i])) - o.t); o.hi = [0, 1, 2].map(i => Math.max(...o.p.map(q => q[i])) + o.t); return o } // a thin triangle: wings, flags and fins
+  if (o.shape === 'skirt') { const R = Math.max(p.r0, p.r1) * 1.12 + .02; Object.assign(o, { y0: p.y0, y1: p.y1, r0: p.r0, r1: p.r1, flat: p.flat ?? 1, n: p.pleats ?? 0, amp: p.amp ?? .05, t: p.thick ?? .006, weigh: p.weigh, lo: [-R, p.y1 - .02, -R], hi: [R, p.y0 + .02, R] }); return o } // cloth hanging from the hips
+  if (o.shape === 'panel') { Object.assign(o, { on: p.on, up: p.lift ?? .006, t: p.thick ?? .004, x: p.x ?? 0, y0: p.y0, y1: p.y1, w0: p.w0, w1: p.w1 ?? p.w0, rr: p.round ?? .008, back: p.back ? -1 : 1 }); const w = Math.max(p.w0, o.w1) + .02; o.lo = [o.x - w, p.y1 - .02, p.back ? -.35 : 0]; o.hi = [o.x + w, p.y0 + .02, p.back ? 0 : .35]; return o } // a flat piece that follows the body under it
   if (o.shape === 'limb') {
     o.a = p.from; o.b = p.to; o.r0 = (p.r0 ?? p.r ?? .1) + o.g; o.r1 = (p.r1 ?? p.r ?? o.r0 - o.g) + o.g
     o.d = [o.b[0] - o.a[0], o.b[1] - o.a[1], o.b[2] - o.a[2]]; o.dd = o.d[0] ** 2 + o.d[1] ** 2 + o.d[2] ** 2 || 1e-9
@@ -121,7 +135,15 @@ function prepare(p) {
   if (![...o.lo, ...o.hi].every(Number.isFinite)) throw Error('sculpt: a part has a missing or invalid position or size: ' + JSON.stringify(p).slice(0, 200))
   return o
 }
+function triangle([a, b, c], x, y, z) { // how far a point is from a flat triangle
+  const s = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]], d = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2], cr = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], p = [x, y, z], ba = s(b, a), cb = s(c, b), ac = s(a, c), pa = s(p, a), pb = s(p, b), pc = s(p, c), n = cr(ba, ac), edge = (e, q) => { const t = clamp(d(e, q) / d(e, e)); return (e[0] * t - q[0]) ** 2 + (e[1] * t - q[1]) ** 2 + (e[2] * t - q[2]) ** 2 }
+  return Math.sqrt(Math.sign(d(cr(ba, n), pa)) + Math.sign(d(cr(cb, n), pb)) + Math.sign(d(cr(ac, n), pc)) < 2 ? Math.min(edge(ba, pa), edge(cb, pb), edge(ac, pc)) : d(n, pa) ** 2 / d(n, n))
+}
 function dist(o, x, y, z) {
+  if (o.mouth) return mouthDistance(o.mouth, x, y, z)
+  if (o.shape === 'sheet') return triangle(o.p, x, y, z) - o.t
+  if (o.shape === 'skirt') { const q = z / o.flat, r = Math.hypot(x, q), s = clamp((o.y0 - y) / (o.y0 - o.y1)), wave = o.n ? 1 + o.amp * s * Math.cos(o.n * Math.atan2(x, q)) : 1, d = (r - mix(o.r0, o.r1, s ** .8) * wave) * .75, side = Math.abs(d) - o.t, cap = Math.max(y - o.y0, o.y1 - y); return Math.max(side, cap) }
+  if (o.shape === 'panel') { const s = clamp((o.y0 - y) / (o.y0 - o.y1)), w = mix(o.w0, o.w1, s), a = Math.abs(x - o.x) - w + o.rr, b = Math.abs(y - (o.y0 + o.y1) / 2) - (o.y0 - o.y1) / 2 + o.rr, flat = Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - o.rr, d = Math.abs(field(o.on, x, y, z) - o.up) - o.t; return Math.max(Math.max(flat, d) + (flat > -o.t && d > -o.t ? .3 * Math.min(flat + o.t, d + o.t) : 0), -z * o.back) }
   if (o.shape === 'limb') {
     const px = x - o.a[0], py = y - o.a[1], pz = z - o.a[2], t = clamp((px * o.d[0] + py * o.d[1] + pz * o.d[2]) / o.dd)
     return Math.hypot(px - o.d[0] * t, py - o.d[1] * t, pz - o.d[2] * t) - (o.r0 + (o.r1 - o.r0) * t)
@@ -148,30 +170,37 @@ export function field(parts, x, y, z) {
   return d
 }
 /** Turns parts into a mesh with colors, and optionally weights for a skeleton. */
-export function sculptGeometry(list, { blend = .04, detail = 1, bones } = {}) {
+export const quality = { detail: 1, hair: 1, film: false } // the film renderer gets finer shapes and more of everything that grows
+export function sculptGeometry(list, { blend = .04, detail = 1, bones, focus = [], tint } = {}) {
   const parts = list.flat(9).filter(Boolean).map(p => prepare({ ...p, blend: Math.max(1e-4, p.blend ?? blend) }))
   const solid = parts.filter(p => p.op === 'add')
   if (!solid.length) throw Error('sculpt: there is no solid part')
   const lo = [0, 1, 2].map(i => Math.min(...solid.map(p => p.lo[i]))), hi = [0, 1, 2].map(i => Math.max(...solid.map(p => p.hi[i])))
-  const span = Math.max(...hi.map((v, i) => v - lo[i])), cell = span / clamp(Math.round(88 * detail), 24, 170), pad = cell * 3 + .25 * Math.max(...parts.map(p => p.k))
-  const n = lo.map((v, i) => Math.ceil((hi[i] - v + 2 * pad) / cell) + 1), o = lo.map(v => v - pad), [nx, ny, nz] = n
-  const F = new Float32Array(nx * ny * nz).fill(1e3), B = 6, reach = B * cell * .87 * 1.7 + Math.max(...parts.map(p => p.k))
+  const span = Math.max(...hi.map((v, i) => v - lo[i])), cell = span / clamp(Math.round(88 * detail * (design.facets && !parts.some(p => ['panel', 'sheet', 'skirt'].includes(p.shape)) ? design.facets : quality.detail)), design.facets ? 12 : 24, 240), soft = Math.max(...parts.map(p => p.k)), B = 6
+  let F, axis, X, Y, Z, nx, ny, nz
+  for (let pad = cell * 3 + .3 * soft, tries = 0; tries < 4; pad = pad * 1.6 + cell * 2, tries++) { // shapes that melt together grow, so make sure nothing touches the edge
+  axis = lo.map((v, i) => { const out = [v - pad], end = hi[i] + pad; while (out.at(-1) < end) { const x = out.at(-1), f = focus.find(q => x > q.at[i] - q.r && x < q.at[i] + q.r); out.push(x + (f ? Math.min(cell, f.cell) : cell)) } return Float64Array.from(out) }); [X, Y, Z] = axis; [nx, ny, nz] = axis.map(a => a.length)
+  F = new Float32Array(nx * ny * nz).fill(1e3)
   for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
+    const at = [i, j, k].map((q, a) => { const A = axis[a], b = Math.min(A.length - 1, q + B); return [(A[q] + A[b]) / 2, (A[b] - A[q]) / 2] }), reach = Math.hypot(at[0][1], at[1][1], at[2][1]) * 1.7 + soft
     const near = parts.filter(p => { // only parts that can matter inside this block
-      let s = 0; for (let a = 0; a < 3; a++) { const c = o[a] + ([i, j, k][a] + B / 2) * cell; s = Math.max(s, p.lo[a] - c, c - p.hi[a]) } return s < reach })
+      let s = 0; for (let a = 0; a < 3; a++) { const c = at[a][0]; s = Math.max(s, p.lo[a] - c, c - p.hi[a]) } return s < reach })
     if (!near.some(p => p.op === 'add')) continue
-    const c = field(near, o[0] + (i + B / 2) * cell, o[1] + (j + B / 2) * cell, o[2] + (k + B / 2) * cell), far = Math.abs(c) > reach * 1.4
+    const c = field(near, at[0][0], at[1][0], at[2][0]), far = Math.abs(c) > reach * 1.4
     for (let z = k; z < Math.min(nz, k + B); z++) for (let y = j; y < Math.min(ny, j + B); y++) for (let x = i; x < Math.min(nx, i + B); x++)
-      F[x + nx * (y + ny * z)] = far ? c : field(near, o[0] + x * cell, o[1] + y * cell, o[2] + z * cell)
+      F[x + nx * (y + ny * z)] = far ? c : field(near, X[x], Y[y], Z[z])
   }
-  const id = new Int32Array(F.length).fill(-1), pos = [], idx = [], st = [1, nx, nx * ny]
+  let cut = false; for (let z = 0; z < nz && !cut; z++) for (let y = 0; y < ny && !cut; y++) { const edge = z < 2 || y < 2 || z > nz - 3 || y > ny - 3; for (let x = 0; x < nx; x += edge ? 1 : x === 1 ? Math.max(1, nx - 3) : 1) { if (F[x + nx * (y + ny * z)] < 0 && (edge || x < 2 || x > nx - 3)) { cut = true; break } if (!edge && x > 1 && x < nx - 2) x = nx - 3 } }
+  if (!cut) break
+  }
+  const id = new Int32Array(F.length).fill(-1), pos = [], size = [], idx = [], st = [1, nx, nx * ny]
   const ED = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]], C = [...Array(8).keys()].map(i => [i & 1, i >> 1 & 1, i >> 2 & 1]), co = C.map(c => c[0] + nx * c[1] + nx * ny * c[2])
   for (let z = 0; z < nz - 1; z++) for (let y = 0; y < ny - 1; y++) for (let x = 0; x < nx - 1; x++) {
     const b = x + nx * (y + ny * z); let m = 0; for (let i = 0; i < 8; i++) if (F[b + co[i]] < 0) m |= 1 << i
     if (m === 0 || m === 255) continue
     let sx = 0, sy = 0, sz = 0, c = 0
     for (const [p, q] of ED) { const a = F[b + co[p]], e = F[b + co[q]]; if (a < 0 === e < 0) continue; const t = a / (a - e); sx += mix(C[p][0], C[q][0], t); sy += mix(C[p][1], C[q][1], t); sz += mix(C[p][2], C[q][2], t); c++ }
-    id[b] = pos.length / 3; pos.push(o[0] + (x + sx / c) * cell, o[1] + (y + sy / c) * cell, o[2] + (z + sz / c) * cell)
+    id[b] = pos.length / 3; pos.push(mix(X[x], X[x + 1], sx / c), mix(Y[y], Y[y + 1], sy / c), mix(Z[z], Z[z + 1], sz / c)); size.push(X[x + 1] - X[x])
   }
   for (let z = 1; z < nz - 1; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1; x < nx - 1; x++) {
     const b = x + nx * (y + ny * z), a = F[b] < 0
@@ -183,18 +212,18 @@ export function sculptGeometry(list, { blend = .04, detail = 1, bones } = {}) {
     }
   }
   if (!pos.length) throw Error('sculpt: the shape is empty, or too thin to see')
-  const N = pos.length / 3, nor = new Float32Array(N * 3), col = new Float32Array(N * 3), si = new Uint16Array(N * 4), sw = new Float32Array(N * 4), e = cell * .6
+  const N = pos.length / 3, nor = new Float32Array(N * 3), col = new Float32Array(N * 3), si = new Uint16Array(N * 4), sw = new Float32Array(N * 4), tone = new Color()
   for (let i = 0; i < N; i++) {
-    const [x, y, z] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]
+    const [x, y, z] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], e = (tint && Math.abs(field(parts.filter(p => p.mouth), x, y, z)) < cell * 2 ? size[i] : cell) * .6
     const g = [field(parts, x + e, y, z) - field(parts, x - e, y, z), field(parts, x, y + e, z) - field(parts, x, y - e, z), field(parts, x, y, z + e) - field(parts, x, y, z - e)], l = Math.hypot(...g) || 1
     nor.set(g.map(v => v / l), i * 3)
     const ds = solid.map(p => dist(p, x, y, z)), m = Math.min(...ds), w = {}
     let r = 0, gg = 0, b = 0, s = 0
     solid.forEach((p, j) => {
-      const q = Math.exp(-(ds[j] - m) / (cell * .45)); r += p.color.r * q; gg += p.color.g * q; b += p.color.b * q; s += q
-      if (bones) { const h = Math.exp(-(ds[j] - m) / (.22 * p.k + cell * .5)); if (h > .004) w[p.bone] = Math.max(w[p.bone] ?? 0, h) }
+      const q = Math.exp(-(ds[j] - m) / (size[i] * .45)); r += p.color.r * q; gg += p.color.g * q; b += p.color.b * q; s += q
+      if (bones) { const h = Math.exp(-(ds[j] - m) / (.22 * p.k + cell * .5)); if (h > .004) for (const [bn, v] of p.src.weigh ? p.src.weigh(x, y, z) : [[p.bone, 1]]) if (v > .01) w[bn] = Math.max(w[bn] ?? 0, h * v) }
     })
-    col.set([r / s, gg / s, b / s], i * 3)
+    tone.setRGB(r / s, gg / s, b / s); if (tint) tint(new V3(x, y, z), tone); col.set([tone.r, tone.g, tone.b], i * 3)
     if (bones) {
       const top = Object.entries(w).sort((a, b) => b[1] - a[1]).slice(0, 4), t = top.reduce((a, x) => a + x[1], 0)
       top.forEach(([name, v], j) => { if (!(name in bones)) throw Error(`sculpt: no bone called "${name}". Bones: ${Object.keys(bones).join(', ')}`); si[i * 4 + j] = bones[name]; sw[i * 4 + j] = v / t })
@@ -207,14 +236,14 @@ export function sculptGeometry(list, { blend = .04, detail = 1, bones } = {}) {
   const paints = parts.filter(p => p.op === 'paint').map(p => {
     const q = p.shape === 'limb' ? (() => { const a = new V3(...p.a), b = new V3(...p.b), l = a.distanceTo(b) / 2 + Math.max(p.r0, p.r1); return { c: a.clone().add(b).multiplyScalar(.5), r: new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), b.sub(a).normalize()), s: new V3(p.r0, l, p.r0) } })()
       : { c: new V3(...p.c), r: new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.src.rot ?? [0, 0, 0]).map(x => x * rad))), s: new V3(...p.s) }
-    return { m: new THREE.Matrix4().compose(q.c, q.r, q.s).invert(), c: new THREE.Vector4(p.color.r, p.color.g, p.color.b, p.soft / Math.min(q.s.x, q.s.y, q.s.z)) }
+    return { t: { c: q.c.toArray(), r: q.r.toArray(), s: q.s.toArray() }, m: new THREE.Matrix4().compose(q.c, q.r, q.s).invert(), c: new THREE.Vector4(p.color.r, p.color.g, p.color.b, p.soft / Math.min(q.s.x, q.s.y, q.s.z)) }
   })
   return { geo, parts, paints }
 }
 /** Repeats parts on the other side: x is flipped, and bones ending in L become R. */
 export const mirror = (...parts) => parts.flat(9).flatMap(p => {
   const f = v => v && [-v[0], v[1], v[2]], q = { ...p, bone: p.bone?.replace(/L$/, 'R') }
-  if (p.at) q.at = f(p.at); if (p.from) { q.from = f(p.from); q.to = f(p.to) } if (p.rot) q.rot = [p.rot[0], -p.rot[1], -p.rot[2]]
+  if (p.at) q.at = f(p.at); if (p.from) { q.from = f(p.from); q.to = f(p.to) } if (p.rot) q.rot = [p.rot[0], -p.rot[1], -p.rot[2]]; if (p.points) q.points = p.points.map(f); if (p.x) q.x = -p.x
   return [p, q]
 })
 /** The same shapes a little larger, for clothes that hug a body. */
@@ -229,9 +258,37 @@ export const curve = (pts, r0, r1 = r0, extra = {}) => {
 
 const set = (m, solid = true) => { m.traverse?.(x => { if (x.isMesh) { x.castShadow = !x.material.transparent; x.receiveShadow = true; x.userData.solid = solid } }); return m }
 const place = (m, o) => { if (o?.at) m.position.set(...o.at); if (o?.rot) m.rotation.set(...o.rot.map(x => x * rad)); return m }
-export function makeKit() {
+// Every setting a person can have, for sliders: [setting, name, group, lowest, highest] or [setting, name, group, choices] or [setting, name, group] for a color.
+const SETTINGS = [
+  ['age', 'Age', 'Body', CHOICES.age], ['build', 'Build', 'Body', .75, 1.5], ['shoulders', 'Shoulders', 'Body', .8, 1.35], ['hips', 'Hips', 'Body', .8, 1.35], ['belly', 'Belly', 'Body', 0, 1], ['skin', 'Skin', 'Body'],
+  ['head.size', 'Head size', 'Head', .8, 1.3], ['head.width', 'Head width', 'Head', .85, 1.18], ['head.jaw', 'Jaw', 'Head', .75, 1.3], ['head.chin', 'Chin', 'Head', .6, 1.6], ['head.cheeks', 'Cheeks', 'Head', .5, 1.5], ['ears.size', 'Ears', 'Head', .6, 1.7], ['blush', 'Blush', 'Head', 0, 1], ['freckles', 'Freckles', 'Head', 0, 1],
+  ['nose.size', 'Nose size', 'Face', .5, 1.8], ['nose.width', 'Nose width', 'Face', .7, 1.6], ['eyes.color', 'Eye color', 'Face'], ['eyes.size', 'Eye size', 'Face', .7, 1.35], ['eyes.apart', 'Eye distance', 'Face', .85, 1.2], ['eyes.lashes', 'Lashes', 'Face', 0, 1], ['brows.thick', 'Brows', 'Face', .4, 2], ['mouth.size', 'Mouth width', 'Face', .7, 1.4], ['mouth.lips', 'Lips', 'Face', .3, 1.8],
+  ['hair.style', 'Hairstyle', 'Hair', CHOICES.hair], ['hair.color', 'Hair color', 'Hair'], ['hair.length', 'Hair length', 'Hair', .1, 2.6], ['hair.volume', 'Volume', 'Hair', .4, 2.4], ['hair.curl', 'Curl', 'Hair', 0, 1.6], ['hair.fringe', 'Fringe', 'Hair', CHOICES.fringe],
+  ['top.kind', 'Top', 'Clothes', CHOICES.top], ['top.color', 'Top color', 'Clothes'], ['bottom.kind', 'Bottom', 'Clothes', CHOICES.bottom], ['bottom.color', 'Bottom color', 'Clothes'], ['shoes.kind', 'Shoes', 'Clothes', CHOICES.shoes], ['shoes.color', 'Shoe color', 'Clothes'],
+]
+const BEAST = [
+  ['species', 'Species', 'Body', ANIMAL_CHOICES.species], ['coat', 'Coat', 'Body', ANIMAL_CHOICES.coat], ['color', 'Color', 'Body'], ['belly', 'Belly color', 'Body'], ['accent', 'Accent', 'Body'], ['build', 'Build', 'Body', .7, 1.5], ['tummy', 'Tummy', 'Body', .8, 1.5], ['legs', 'Legs', 'Body', .6, 1.5], ['fluff', 'Fluff', 'Body', .3, 2.5],
+  ['head.size', 'Head size', 'Head', .75, 1.35], ['head.cheeks', 'Cheeks', 'Head', .6, 1.4], ['muzzle.length', 'Muzzle length', 'Head', .1, 1.1], ['muzzle.width', 'Muzzle width', 'Head', .5, 1.6], ['ears.kind', 'Ears', 'Head', ANIMAL_CHOICES.ears], ['ears.size', 'Ear size', 'Head', .5, 1.8],
+  ['eyes.color', 'Eye color', 'Face'], ['eyes.size', 'Eye size', 'Face', .7, 1.6], ['eyes.apart', 'Eye distance', 'Face', .8, 1.4], ['eyes.lashes', 'Lashes', 'Face', 0, 1], ['nose.size', 'Nose', 'Face', 0, 2.4], ['mouth.size', 'Mouth', 'Face', .6, 1.9], ['tail.kind', 'Tail', 'Body', ANIMAL_CHOICES.tail], ['tail.length', 'Tail length', 'Body', .3, 1.6],
+]
+const dig = (o, path) => path.split('.').reduce((a, k) => a?.[k], o)
+export function makeKit(tweaks = {}) {
+  const controls = [], control = c => { if (!controls.some(x => x.id === c.id)) controls.push(c); return tweaks[c.id] ?? c.value }
+  const adjustable = (make, settings, o) => {
+    const deep = {}; for (const [id, v] of Object.entries(tweaks)) if (settings.some(s => s[0] === id)) id.split('.').reduce((a, key, i, all) => i === all.length - 1 ? a[key] = v : a[key] ??= {}, deep)
+    const def = make(o, deep)
+    for (const [id, name, group, a, b] of settings) { const many = Array.isArray(a), value = dig(def.settings, id) ?? (many ? a[0] : a === undefined ? '#888888' : 1); control({ id, name, group, kind: many ? 'choice' : a === undefined ? 'color' : 'number', value, ...(many ? { options: a } : { min: a, max: b }) }) }
+    return def
+  }
   const updates = [], group = new THREE.Group()
   const k = {
+    controls,
+    /** Named settings the maker of the film can move: k.control('Tree height', 4, 1, 8), k.tint('Door', '#a33'), k.choose('Weather', 'rain', ['rain', 'snow']). */
+    control: (name, value, min = 0, max = 1, group = 'Settings') => control({ id: name, name, group, kind: 'number', value, min, max }), tint: (name, value, group = 'Colors') => control({ id: name, name, group, kind: 'color', value }), choose: (name, value, options, group = 'Settings') => control({ id: name, name, group, kind: 'choice', value, options }),
+    /** An adjustable person: see the list of settings. */
+    person: (o = {}) => adjustable(person, SETTINGS, o),
+    /** An adjustable animal or creature. */
+    animal: (o = {}) => adjustable(animal, BEAST, o),
     THREE, mat, mirror, grow, curve, rng, noise, fbm, mix, clamp, smooth, time, updates, group, ground: () => 0, sky_: null, lamps: [],
     add: (...xs) => { xs.flat(9).forEach(x => x && group.add(x)); return xs[0] },
     animate: f => updates.push(f),
@@ -276,15 +333,19 @@ export function makeKit() {
       k.ground = (x, z) => { const dx = x - at[0], dz = z - at[1], u = dx * c - dz * s, v = dx * s + dz * c; return Math.abs(u) <= size[0] / 2 && Math.abs(v) <= size[1] / 2 ? Math.max(below(x, z), typeof y === 'function' ? y(u, v) : y) : below(x, z) }
     },
     grass({ n = 9000, area = 14, where = () => true, height = .22, color = '#6f9e3f', tip = '#c3d97a', seed = 3 } = {}) {
-      const g = new THREE.BufferGeometry(), w = .034
+      const g = new THREE.BufferGeometry(), fine = quality.film; if (fine) n = Math.min(110000, n * 3.6)
+      if (fine) { const P = [], N = [], C = [], I = [], a = new Color(color), b = new Color(tip), R = 4; for (let i = 0; i <= R; i++) { const u = i / R, w = .0125 * (1 - u ** 1.7) + .0008, z = .34 * u * u, y = u * (1 - .12 * u); for (const e of [-1, 1]) { P.push(e * w, y, z + Math.abs(e) * .004); N.push(e * .35, .75, -.3 + .2 * u); const c = a.clone().multiplyScalar(mix(.5, 1, u)).lerp(b, u * u * .75); C.push(c.r, c.g, c.b) } if (i) { const o = i * 2 - 2; I.push(o, o + 1, o + 2, o + 1, o + 3, o + 2) } } g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setIndex(I) }
+      const w = .034; if (!fine) {
       g.setAttribute('position', new THREE.Float32BufferAttribute([-w, 0, 0, w, 0, 0, -w * .7, .5, .06, w * .7, .5, .06, 0, 1, .2], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, .2, 0, 1, .2, 0, 1, .2, 0, 1, .2, 0, 1, .2], 3))
-      const a = new Color(color), b = new Color(tip); g.setAttribute('color', new THREE.Float32BufferAttribute([a, a, a.clone().lerp(b, .45), a.clone().lerp(b, .45), b].flatMap(x => x.toArray()), 3)); g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4])
+      const a = new Color(color), b = new Color(tip); g.setAttribute('color', new THREE.Float32BufferAttribute([a, a, a.clone().lerp(b, .45), a.clone().lerp(b, .45), b].flatMap(x => x.toArray()), 3)); g.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]) }
       const im = new THREE.InstancedMesh(g, mat('#ffffff', 'leaf', { vertexColors: true, wind: .22, stem: 1, vary: 0, bump: 0, rim: 0 }), n), r = rng(seed), M = new THREE.Matrix4(), e = new THREE.Euler(), t = new Color(); let i = 0
-      for (let tries = 0; i < n && tries < n * 4; tries++) { const x = (r() + r() - 1) * area, z = (r() + r() - 1) * area; if (!where(x, z)) continue; const s = height * mix(.5, 1.35, r()) * mix(.7, 1.3, noise(x * .7, z * .7)); M.compose(new V3(x, k.ground(x, z) - .01, z), new THREE.Quaternion().setFromEuler(e.set(0, r() * 6.283, (r() - .5) * .5)), new V3(Math.min(1, s * 4), s, s)); im.setMatrixAt(i, M); im.setColorAt(i++, t.setScalar(mix(.78, 1.12, r()))) }
+      for (let tries = 0; i < n && tries < n * 4; tries++) { const x = (r() + r() - 1) * area, z = (r() + r() - 1) * area; if (!where(x, z)) continue; const s = height * mix(.5, 1.35, r()) * mix(.7, 1.3, noise(x * .7, z * .7)); M.compose(new V3(x, k.ground(x, z) - .01, z), new THREE.Quaternion().setFromEuler(e.set(0, r() * 6.283, (r() - .5) * .5)), new V3(fine ? mix(.6, 1.3, r()) * Math.min(1, s * 5) : Math.min(1, s * 4), s, s)); im.setMatrixAt(i, M); im.setColorAt(i++, t.setScalar(mix(fine ? .6 : .78, fine ? 1.2 : 1.12, r()))) }
       im.count = i; im.receiveShadow = true; im.frustumCulled = false; return k.add(im)
     },
     leaves(points, { size = .16, color = '#5d8f3a', tip = '#9cc25a', seed = 1, n = 9 } = {}) {
-      const r = rng(seed), g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, -.5, 0, -.32, 0, .08, .32, 0, .08, 0, .55, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Array(4).fill([0, 0, 1]).flat(), 3)); g.setIndex([0, 2, 1, 1, 2, 3])
+      const r = rng(seed), g = new THREE.BufferGeometry(); if (quality.film) { n = Math.round(n * 1.7); size *= .82 }
+      if (quality.film) { g.setAttribute('position', new THREE.Float32BufferAttribute([0, -.5, 0, -.2, -.24, .05, .2, -.24, .05, -.27, .06, .09, .27, .06, .09, -.13, .34, .05, .13, .34, .05, 0, .58, -.05, 0, .02, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, .4, 0, .9, -.4, 0, .9, .4, 0, .9, -.4, 0, .9, .4, .1, .9, -.4, .1, .9, 0, .3, .95, 0, 0, 1], 3)); g.setIndex([0, 8, 1, 0, 2, 8, 1, 8, 3, 2, 4, 8, 3, 8, 5, 4, 6, 8, 5, 8, 7, 6, 7, 8]) }
+      else { g.setAttribute('position', new THREE.Float32BufferAttribute([0, -.5, 0, -.32, 0, .08, .32, 0, .08, 0, .55, 0], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(Array(4).fill([0, 0, 1]).flat(), 3)); g.setIndex([0, 2, 1, 1, 2, 3]) }
       const im = new THREE.InstancedMesh(g, mat('#ffffff', 'leaf', { wind: .1, vary: 0, bump: 0, rim: 0 }), points.length * n), M = new THREE.Matrix4(), a = new Color(color), b = new Color(tip); let i = 0
       for (const [x, y, z, R] of points) for (let j = 0; j < n; j++) { const d = new V3(r() - .5, r() - .5, r() - .5).normalize(), p = d.clone().multiplyScalar(R * mix(.8, 1.12, r())).add(new V3(x, y, z)), s = size * mix(.7, 1.4, r()); M.compose(p, new THREE.Quaternion().setFromUnitVectors(new V3(0, 0, 1), d.clone().add(new V3(r() - .5, r() - .2, r() - .5)).normalize()), new V3(s, s, s)); im.setMatrixAt(i, M); im.setColorAt(i++, a.clone().lerp(b, clamp((d.y + .6) / 1.6 + (r() - .5) * .4))) }
       im.castShadow = im.receiveShadow = true; im.frustumCulled = false; return im
