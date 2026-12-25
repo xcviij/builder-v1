@@ -202,7 +202,7 @@ def list_projects():
         for p in sorted(store.projects.values(), key=lambda p: -p.created):
             cover = next((t.file for s in p.scenes if (t := s.take("image"))), "")
             out.append({"id": p.id, "title": p.title if p.planned else p.idea[:60], "status": p.status, "aspect": p.aspect,
-                        "seconds": p.film_seconds, "spent": p.spent, "cover": cover, "progress": p.progress})
+                        "seconds": p.film_seconds, "spent": p.spent, "demo": p.demo, "cover": cover, "progress": p.progress})
         return out
 
 
@@ -231,7 +231,7 @@ def create(body: Create):
                 again.choose(again.takes[0])
             p.characters.append(again)
     store.add(p)
-    studio.start(p, studio.build)
+    studio.start(p, studio.build, whole=True)
     return view(p)
 
 
@@ -317,7 +317,7 @@ def build(pid: str, body: Approve):
     approve(p, body.approve)
     # Pressing the button on a reviewed script, or on anything already under way, means carry on to the film.
     approved = p.status == "review" or any(s.takes for s in p.scenes)
-    if not studio.start(p, lambda p, stop: studio.build(p, stop, approved)):
+    if not studio.start(p, lambda p, stop: studio.build(p, stop, approved), whole=True):
         raise HTTPException(409, "This film is already being made.")
     return view(p)
 
@@ -326,6 +326,16 @@ def build(pid: str, body: Approve):
 def cancel(pid: str):
     p = project(pid)
     studio.cancel(p)
+    return view(p)
+
+
+@app.post("/api/projects/{pid}/seen")
+def seen(pid: str):
+    """The message about a failed change has been read."""
+    p = project(pid)
+    with store.lock:
+        p.error = ""
+        store.save(p)
     return view(p)
 
 

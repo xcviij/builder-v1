@@ -149,8 +149,8 @@ class Studio:
 
     # -- jobs
 
-    def start(self, p: Project, job: Callable[[Project, Callable[[], bool]], str]) -> bool:
-        """Run a job for a project. Returns False if it already has one."""
+    def start(self, p: Project, job: Callable[[Project, Callable[[], bool]], str], whole: bool = False) -> bool:
+        """Run a job for a project. Returns False if it already has one. `whole`: the job makes the film, not one part of it."""
         with self.store.lock:
             if p.id in self.busy:
                 return False
@@ -158,25 +158,25 @@ class Studio:
             before = p.status
             p.status, p.error, p.progress, p.step = "queued", "", 0.0, "Waiting to start"
             self.store.save(p)
-        self.pool.submit(self._run, p, job, stop, before)
+        self.pool.submit(self._run, p, job, stop, before, whole)
         return True
 
-    def _run(self, p: Project, job, stop: threading.Event, before: str) -> None:
+    def _run(self, p: Project, job, stop: threading.Event, before: str, whole: bool) -> None:
         status, error = "error", ""
         try:
             with self.store.lock:
                 p.status = "running"
             status = job(p, stop.is_set) or before
         except Cancelled:
-            status = "ready" if p.film else "cancelled"
+            status = "ready" if p.film else "cancelled" if whole else before
         except EngineError as e:
             status, error = "error", str(e)
         except Exception as e:  # keep the server alive, tell the person what broke
             traceback.print_exc()
             status, error = "error", f"Something went wrong: {e}"[:400]
         with self.store.lock:
-            if status == "error" and p.film:
-                status = "ready"  # the previous film is still watchable
+            if status == "error" and (p.film or not whole):
+                status = "ready" if p.film else before  # what was there before is still good
             p.status, p.error, p.step = status, error, ""
             for s in p.scenes:
                 s.status = ""

@@ -300,7 +300,7 @@ def missing_keys(engines: dict) -> list[str]:
 
 def public() -> dict:
     """The catalog as the web page needs it."""
-    from . import crew
+    from . import blender, crew
     from .config import KEYS, has_key
 
     groups = {}
@@ -323,6 +323,7 @@ def public() -> dict:
         "styles": {k: v[0] for k, v in STYLES.items()},
         "designs": {k: list(v) for k, v in DESIGNS.items()},
         "care": {k: {"label": v["label"], "blurb": v["blurb"], "cost": CARE[k]} for k, v in crew.CARE.items()},
+        "quality": {k: {"label": v["label"], "blurb": v["blurb"]} for k, v in blender.QUALITY.items()},
         "narrators": {e: {v: t[0] for v, t in vs.items()} for e, vs in NARRATORS.items()},
         "length": [MIN_LENGTH, MAX_LENGTH],
         "paces": {k: v[0] for k, v in PACES.items()},

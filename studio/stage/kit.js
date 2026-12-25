@@ -7,6 +7,7 @@ import { ANIMAL_CHOICES, animal } from './animals.js'
 
 const { Vector3: V3, Color } = THREE
 export const time = { value: 0 }
+export const LIDS = { value: 1 } // where the upper lid stands, so that the bright spot in an eye stays in sight
 const rimColor = { value: new Color('#9fc4ff') }, rimPower = { value: .35 }, keyLight = { value: new Color('#000') }
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 export const mix = (a, b, t) => a + (b - a) * t
@@ -71,7 +72,7 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
   const u = {
     uT: time, uKey: keyLight, uRimC: rimColor, uRimP: rimPower, uSize: { value: size / (o.scale ?? 1) }, uVary: { value: vary * amount * (o.vary ?? 1) },
     uBump: { value: (look.clay ? .5 : bump * amount) * (o.bump ?? 1) }, uStretch: { value: new V3(...(o.along === 'x' ? [stretch[1], stretch[0], stretch[2]] : o.along === 'z' ? [stretch[0], stretch[2], stretch[1]] : stretch)) }, uRim: { value: (o.rim ?? rim) * (toon ? .5 : 1) },
-    uWind: { value: o.wind ?? 0 }, uShell: { value: o.shell ?? 0 }, uFluff: { value: o.fluff ?? 0 }, uStrand: { value: o.strand ?? 330 }, uPM: { value: paints.map(x => x.m) }, uPC: { value: paints.map(x => x.c) },
+    uLids: LIDS, uWind: { value: o.wind ?? 0 }, uShell: { value: o.shell ?? 0 }, uFluff: { value: o.fluff ?? 0 }, uStrand: { value: o.strand ?? 330 }, uPM: { value: paints.map(x => x.m) }, uPC: { value: paints.map(x => x.c) },
   }
   m.userData.kind = kind; if (kind === 'wood' && !o.along) m.userData.turned = axis => (m.userData[axis] ??= mat(color, was, { ...o, along: axis })) // the grain runs along a plank
   m.userData.desc = { kind, opacity: alpha, double: !!o.double, vertexColors: !!o.vertexColors, rough: kind === was ? o.rough ?? rough : rough, metal, flat: kind === 'facet', vary: o.vary ?? 1, bump: o.bump ?? 1, scale: o.scale ?? 1, wind: o.wind ?? 0, along: o.along ?? 'y', stem: !!o.stem, shell: o.shell ?? 0, fluff: o.fluff ?? 0, actor: !!o.actor, part: o.part ?? '', paints: (o.paints ?? []).slice(0, 16).map(x => ({ t: x.t, c: x.c.toArray() })) }
@@ -87,7 +88,7 @@ wp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
 float sw=sin(uT*1.6+wp.x*.7+wp.z*.5)+.5*sin(uT*3.7+wp.x*2.1+wp.y*1.7);
 transformed.xz+=uWind*sw*vec2(1.,.6)*${o.stem ? 'max(0.,position.y)*max(0.,position.y)' : '1.'};` : ''}`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vObj,vPlain;uniform vec3 uRimC,uStretch,uKey;uniform float uRimP,uSize,uVary,uBump,uRim,uShell,uStrand;${o.shell ? 'varying float vFl;' : ''}
+varying vec3 vObj,vPlain;uniform vec3 uRimC,uStretch,uKey;uniform float uLids,uRimP,uSize,uVary,uBump,uRim,uShell,uStrand;${o.shell ? 'varying float vFl;' : ''}
 ${paints.length ? `uniform mat4 uPM[${paints.length}];uniform vec4 uPC[${paints.length}];` : ''}${NOISE}
 ${kind === 'scale' ? 'float gr(vec3 q){vec3 a=fract(q)-.5,b=fract(q+.5)-.5;return .25+1.1*sqrt(min(dot(a,a),dot(b,b)))*-1.+.45;}' : 'float gr(vec3 q){return n3(q)*.65+n3(q*2.7)*.35;}'}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -99,8 +100,9 @@ diffuseColor.rgb*=1.+(grain-.5)*2.*uVary;${o.shell ? 'diffuseColor.rgb*=.72+.42*
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if(uBump>0.){float far=smoothstep(1.2,.25,fwidth(q.x)+fwidth(q.y)+fwidth(q.z));vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);${rough < .8 ? 'vec3 q1=q+dFdx(q),q2=q+dFdy(q);float hx=gr(q1)-grain,hy=gr(q2)-grain;' : 'float hx=dFdx(grain),hy=dFdy(grain);'}
 vec3 r1=cross(dy,normal),r2=cross(normal,dx);float det=dot(dx,r1);normal=normalize(abs(det)*normal-sign(det)*(hx*r1+hy*r2)*uBump*far*.25/uSize*2.+normal*1e-7);if(!(dot(normal,normal)>.5))normal=normalize(vPlain);}`)
+      .replace('#include <lights_fragment_begin>', o.actor && ['skin', 'fur', 'eye', 'iris', 'wet', 'plush', 'felt', 'putty', 'vinyl'].includes(kind) ? THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow = directionalLightShadows[ i ];', `directionalLightShadow = directionalLightShadows[ i ];directionalLightShadow.shadowIntensity*=${kind === 'fur' ? '.82' : '.62'};`) : '#include <lights_fragment_begin>') // light passes into skin, so a nose never throws a black shadow on a face
       .replace('#include <opaque_fragment>', `float fr=pow(1.-saturate(dot(normalize(vViewPosition),${kind === 'facet' ? 'normal' : 'normalize(vPlain)'}*(gl_FrontFacing?1.:-1.))),3.);
-${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP;${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,.36);outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
+${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP;${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,clamp(uLids-.17,-.05,.36));outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
 ${puff ? 'float face=abs(dot(normalize(vViewPosition),normalize(vPlain)));diffuseColor.a*=face*face*1.5;' : ''}
 #include <opaque_fragment>`)
   }
@@ -139,24 +141,25 @@ function triangle([a, b, c], x, y, z) { // how far a point is from a flat triang
   const s = (u, v) => [u[0] - v[0], u[1] - v[1], u[2] - v[2]], d = (u, v) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2], cr = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], p = [x, y, z], ba = s(b, a), cb = s(c, b), ac = s(a, c), pa = s(p, a), pb = s(p, b), pc = s(p, c), n = cr(ba, ac), edge = (e, q) => { const t = clamp(d(e, q) / d(e, e)); return (e[0] * t - q[0]) ** 2 + (e[1] * t - q[1]) ** 2 + (e[2] * t - q[2]) ** 2 }
   return Math.sqrt(Math.sign(d(cr(ba, n), pa)) + Math.sign(d(cr(cb, n), pb)) + Math.sign(d(cr(ac, n), pc)) < 2 ? Math.min(edge(ba, pa), edge(cb, pb), edge(ac, pc)) : d(n, pa) ** 2 / d(n, n))
 }
+const len = (a, b, c) => Math.sqrt(a * a + b * b + c * c) // Math.hypot is many times slower
 function dist(o, x, y, z) {
   if (o.mouth) return mouthDistance(o.mouth, x, y, z)
   if (o.shape === 'sheet') return triangle(o.p, x, y, z) - o.t
   if (o.shape === 'skirt') { const q = (z - o.z) / o.flat, r = Math.hypot(x, q), s = clamp((o.y0 - y) / (o.y0 - o.y1)), wave = o.n ? 1 + o.amp * s * Math.cos(o.n * Math.atan2(x, q)) : 1, d = (r - mix(o.r0, o.r1, s ** .8) * wave) * .75, side = Math.abs(d) - o.t, cap = Math.max(y - o.y0, o.y1 - y); return Math.max(side, cap) }
-  if (o.shape === 'panel') { const s = clamp((o.y0 - y) / (o.y0 - o.y1)), w = mix(o.w0, o.w1, s), a = Math.abs(x - o.x) - w + o.rr, b = Math.abs(y - (o.y0 + o.y1) / 2) - (o.y0 - o.y1) / 2 + o.rr, flat = Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - o.rr, d = Math.abs(field(o.on, x, y, z) - o.up) - o.t; return Math.max(Math.max(flat, d) + (flat > -o.t && d > -o.t ? .3 * Math.min(flat + o.t, d + o.t) : 0), -z * o.back) }
+  if (o.shape === 'panel') { const s = clamp((o.y0 - y) / (o.y0 - o.y1)), w = mix(o.w0, o.w1, s), a = Math.abs(x - o.x) - w + o.rr, b = Math.abs(y - (o.y0 + o.y1) / 2) - (o.y0 - o.y1) / 2 + o.rr, flat = len(Math.max(a, 0), Math.max(b, 0), 0) + Math.min(Math.max(a, b), 0) - o.rr; if (flat > .03 + 1.5 * o.k) return flat; if (-z * o.back > .03 + 1.5 * o.k) return -z * o.back; const d = Math.abs((typeof o.on === 'function' ? o.on(x, y, z) : field(o.on, x, y, z)) - o.up) - o.t; return Math.max(Math.max(flat, d) + (flat > -o.t && d > -o.t ? .3 * Math.min(flat + o.t, d + o.t) : 0), -z * o.back) }
   if (o.shape === 'limb') {
     const px = x - o.a[0], py = y - o.a[1], pz = z - o.a[2], t = clamp((px * o.d[0] + py * o.d[1] + pz * o.d[2]) / o.dd)
-    return Math.hypot(px - o.d[0] * t, py - o.d[1] * t, pz - o.d[2] * t) - (o.r0 + (o.r1 - o.r0) * t)
+    return len(px - o.d[0] * t, py - o.d[1] * t, pz - o.d[2] * t) - (o.r0 + (o.r1 - o.r0) * t)
   }
   let a = x - o.c[0], b = y - o.c[1], c = z - o.c[2]
-  if (o.m) { const m = o.m;[a, b, c] = [m[0] * a + m[4] * b + m[8] * c, m[1] * a + m[5] * b + m[9] * c, m[2] * a + m[6] * b + m[10] * c] }
-  const [sx, sy, sz] = o.s
+  if (o.m) { const m = o.m, u = m[0] * a + m[4] * b + m[8] * c, v = m[1] * a + m[5] * b + m[9] * c; c = m[2] * a + m[6] * b + m[10] * c; a = u; b = v }
+  const sx = o.s[0], sy = o.s[1], sz = o.s[2]
   if (o.shape === 'box') {
     const r = o.round, qx = Math.abs(a) - sx + r, qy = Math.abs(b) - sy + r, qz = Math.abs(c) - sz + r
-    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r
+    return len(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r
   }
-  if (o.shape === 'ring') return Math.hypot(Math.hypot(a, c) - sx, b) - sy
-  const k0 = Math.hypot(a / sx, b / sy, c / sz), k1 = Math.hypot(a / (sx * sx), b / (sy * sy), c / (sz * sz))
+  if (o.shape === 'ring') return len(len(a, c, 0) - sx, b, 0) - sy
+  const k0 = len(a / sx, b / sy, c / sz), k1 = len(a / (sx * sx), b / (sy * sy), c / (sz * sz))
   return k1 < 1e-9 ? -Math.min(sx, sy, sz) : k0 * (k0 - 1) / k1
 }
 export function field(parts, x, y, z) {
@@ -177,18 +180,20 @@ export function sculptGeometry(list, { blend = .04, detail = 1, bones, focus = [
   if (!solid.length) throw Error('sculpt: there is no solid part')
   const lo = [0, 1, 2].map(i => Math.min(...solid.map(p => p.lo[i]))), hi = [0, 1, 2].map(i => Math.max(...solid.map(p => p.hi[i])))
   const span = Math.max(...hi.map((v, i) => v - lo[i])), cell = span / clamp(Math.round(88 * detail * (design.facets && !parts.some(p => ['panel', 'sheet', 'skirt'].includes(p.shape)) ? design.facets : quality.detail)), design.facets ? 12 : 24, 240), soft = Math.max(...parts.map(p => p.k)), B = 6
-  let F, axis, X, Y, Z, nx, ny, nz
+  let F, axis, X, Y, Z, nx, ny, nz, close, bx, by; const H = B / 2
   for (let pad = cell * 3 + .3 * soft, tries = 0; tries < 4; pad = pad * 1.6 + cell * 2, tries++) { // shapes that melt together grow, so make sure nothing touches the edge
   axis = lo.map((v, i) => { const out = [v - pad], end = hi[i] + pad; while (out.at(-1) < end) { const x = out.at(-1), f = focus.find(q => x > q.at[i] - q.r && x < q.at[i] + q.r); out.push(x + (f ? Math.min(cell, f.cell) : cell)) } return Float64Array.from(out) }); [X, Y, Z] = axis; [nx, ny, nz] = axis.map(a => a.length)
-  F = new Float32Array(nx * ny * nz).fill(1e3)
+  F = new Float32Array(nx * ny * nz).fill(1e3); bx = Math.ceil(nx / B); by = Math.ceil(ny / B); close = []
   for (let k = 0; k < nz; k += B) for (let j = 0; j < ny; j += B) for (let i = 0; i < nx; i += B) {
     const at = [i, j, k].map((q, a) => { const A = axis[a], b = Math.min(A.length - 1, q + B); return [(A[q] + A[b]) / 2, (A[b] - A[q]) / 2] }), reach = Math.hypot(at[0][1], at[1][1], at[2][1]) * 1.7 + soft
     const near = parts.filter(p => { // only parts that can matter inside this block
       let s = 0; for (let a = 0; a < 3; a++) { const c = at[a][0]; s = Math.max(s, p.lo[a] - c, c - p.hi[a]) } return s < reach })
-    if (!near.some(p => p.op === 'add')) continue
+    close[i / B + bx * (j / B + by * k / B)] = near; if (!near.some(p => p.op === 'add')) continue
     const c = field(near, at[0][0], at[1][0], at[2][0]), far = Math.abs(c) > reach * 1.4
-    for (let z = k; z < Math.min(nz, k + B); z++) for (let y = j; y < Math.min(ny, j + B); y++) for (let x = i; x < Math.min(nx, i + B); x++)
-      F[x + nx * (y + ny * z)] = far ? c : field(near, X[x], Y[y], Z[z])
+    for (let kk = k; kk < Math.min(nz, k + B); kk += H) for (let jj = j; jj < Math.min(ny, j + B); jj += H) for (let ii = i; ii < Math.min(nx, i + B); ii += H) { // exact values are only needed close to the surface
+      const z1 = Math.min(nz, kk + H) - 1, y1 = Math.min(ny, jj + H) - 1, x1 = Math.min(nx, ii + H) - 1, hx = (X[x1] - X[ii]) / 2, hy = (Y[y1] - Y[jj]) / 2, hz = (Z[z1] - Z[kk]) / 2, m = far ? c : field(near, X[ii] + hx, Y[jj] + hy, Z[kk] + hz), out = far || Math.abs(m) > (len(hx, hy, hz) + cell * 1.8) * 1.9
+      for (let z = kk; z <= z1; z++) for (let y = jj; y <= y1; y++) for (let x = ii; x <= x1; x++) F[x + nx * (y + ny * z)] = out ? m : field(near, X[x], Y[y], Z[z])
+    }
   }
   let cut = false; for (let z = 0; z < nz && !cut; z++) for (let y = 0; y < ny && !cut; y++) { const edge = z < 2 || y < 2 || z > nz - 3 || y > ny - 3; for (let x = 0; x < nx; x += edge ? 1 : x === 1 ? Math.max(1, nx - 3) : 1) { if (F[x + nx * (y + ny * z)] < 0 && (edge || x < 2 || x > nx - 3)) { cut = true; break } if (!edge && x > 1 && x < nx - 2) x = nx - 3 } }
   if (!cut) break
@@ -212,16 +217,19 @@ export function sculptGeometry(list, { blend = .04, detail = 1, bones, focus = [
     }
   }
   if (!pos.length) throw Error('sculpt: the shape is empty, or too thin to see')
+  const where = new Uint32Array(pos.length / 3); for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const v = id[x + nx * (y + ny * z)]; if (v >= 0) where[v] = (x / B | 0) + bx * ((y / B | 0) + by * (z / B | 0)) }
+  const lists = close.map(l => [l, l.filter(p => p.op === 'add'), l.filter(p => p.mouth)])
   const N = pos.length / 3, nor = new Float32Array(N * 3), col = new Float32Array(N * 3), si = new Uint16Array(N * 4), sw = new Float32Array(N * 4), tone = new Color()
   for (let i = 0; i < N; i++) {
-    const [x, y, z] = [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]], e = (tint && Math.abs(field(parts.filter(p => p.mouth), x, y, z)) < cell * 2 ? size[i] : cell) * .6
-    const g = [field(parts, x + e, y, z) - field(parts, x - e, y, z), field(parts, x, y + e, z) - field(parts, x, y - e, z), field(parts, x, y, z + e) - field(parts, x, y, z - e)], l = Math.hypot(...g) || 1
-    nor.set(g.map(v => v / l), i * 3)
+    const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2], [parts, solid, lips] = lists[where[i]], e = (tint && lips.length && Math.abs(field(lips, x, y, z)) < cell * 2 ? size[i] : cell) * .6
+    const gx = field(parts, x + e, y, z) - field(parts, x - e, y, z), gy = field(parts, x, y + e, z) - field(parts, x, y - e, z), gz = field(parts, x, y, z + e) - field(parts, x, y, z - e), l = len(gx, gy, gz) || 1
+    nor[i * 3] = gx / l; nor[i * 3 + 1] = gy / l; nor[i * 3 + 2] = gz / l
     const ds = solid.map(p => dist(p, x, y, z)), m = Math.min(...ds), w = {}
     let r = 0, gg = 0, b = 0, s = 0
+    const mb = bones ? Math.min(...ds.filter((_, j) => !solid[j].src.ride)) : m, lead = mb < 1e6 ? mb : m // creases move with the sleeve they lie on
     solid.forEach((p, j) => {
       const q = Math.exp(-(ds[j] - m) / (size[i] * .45)); r += p.color.r * q; gg += p.color.g * q; b += p.color.b * q; s += q
-      if (bones) { const h = Math.exp(-(ds[j] - m) / (.22 * p.k + cell * .5)); if (h > .004) for (const [bn, v] of p.src.weigh ? p.src.weigh(x, y, z) : [[p.bone, 1]]) if (v > .01) w[bn] = Math.max(w[bn] ?? 0, h * v) }
+      if (bones && (!p.src.ride || lead === m && mb !== m)) { const h = Math.exp(-(ds[j] - lead) / (.22 * p.k + cell * .5)); if (h > .004) for (const [bn, v] of p.src.weigh ? p.src.weigh(x, y, z) : [[p.bone, 1]]) if (v > .01) w[bn] = Math.max(w[bn] ?? 0, h * v) }
     })
     tone.setRGB(r / s, gg / s, b / s); if (tint) tint(new V3(x, y, z), tone); col.set([tone.r, tone.g, tone.b], i * 3)
     if (bones) {
@@ -244,6 +252,7 @@ export function sculptGeometry(list, { blend = .04, detail = 1, bones, focus = [
 export const mirror = (...parts) => parts.flat(9).flatMap(p => {
   const f = v => v && [-v[0], v[1], v[2]], q = { ...p, bone: p.bone?.replace(/L$/, 'R') }
   if (p.at) q.at = f(p.at); if (p.from) { q.from = f(p.from); q.to = f(p.to) } if (p.rot) q.rot = [p.rot[0], -p.rot[1], -p.rot[2]]; if (p.points) q.points = p.points.map(f); if (p.x) q.x = -p.x
+  if (p.weigh) q.weigh = (x, y, z) => p.weigh(-x, y, z).map(([b, v]) => [/[LR]$/.test(b) ? b.slice(0, -1) + (b.endsWith('L') ? 'R' : 'L') : b, v])
   return [p, q]
 })
 /** The same shapes a little larger, for clothes that hug a body. */
@@ -286,12 +295,23 @@ export function makeKit(tweaks = {}) {
     const deep = {}; for (const [id, v] of Object.entries(tweaks)) if (settings.some(s => s[0] === id)) id.split('.').reduce((a, key, i, all) => i === all.length - 1 ? a[key] = v : a[key] ??= {}, deep)
     const def = make(o, deep)
     // Where the surface is: c.on(x, y) at the front, c.on(x, y, 'back'), or c.on(x, z, 'top'). Details placed there touch what is under them.
-    let base; def.on = (x, y, side = 'front', lift = 0) => {
-      base ??= def.pieces.filter(p => p.parts && !/hair|strand|lash/.test(p.mat + p.name)).flatMap(p => p.parts.flat(9).filter(q => q && !q.op).map(q => prepare({ ...q, blend: Math.max(1e-4, q.blend ?? p.blend ?? .04) })))
-      const top = side === 'top', s = side === 'back' ? -1 : 1; let q = top ? 1.4 : .7 * s
-      for (let i = 0; i < 160; i++) { const d = top ? field(base, x, q, y) : field(base, x, y, q); if (d < 4e-4) break; q -= Math.max(4e-4, d * .8) * s; if (q * s < (top ? 0 : -.5)) throw Error(`c.on(${x}, ${y}, '${side}') misses the body`) }
+    let base; const under = () => base ??= def.pieces.filter(p => p.parts && !/hair|strand|lash/.test(p.mat + p.name)).map(p => p.parts.flat(9).filter(q => q && q.op !== 'paint').map(q => prepare({ ...q, blend: Math.max(1e-4, q.blend ?? p.blend ?? .04) }))), skin = (x, y, z, only) => { let d = 1e3; for (const g of under()) { const list = only ? g.filter(only) : g; if (list.length) d = Math.min(d, field(list, x, y, z)) } return d }
+    def.on = (x, y, side = 'front', lift = 0) => {
+      under(); const top = side === 'top', s = side === 'back' ? -1 : 1; let q = top ? 1.4 : .7 * s
+      for (let i = 0; i < 160; i++) { const d = top ? skin(x, q, y) : skin(x, y, q); if (d < 4e-4) break; q -= Math.max(4e-4, d * .8) * s; if (q * s < (top ? 0 : -.5)) throw Error(`c.on(${x}, ${y}, '${side}') misses the body`) }
       return top ? [x, q + lift, y] : [x, y, q + lift * s]
     }
+    // A strap, belt or scarf that lies on the body all along its way: c.wrap([[x,y,z], ...], { r, lift, color, closed }). The points only show the way round.
+    def.wrap = (points, { r = .01, lift = .4 * r + .003, closed = false, bone, ...extra } = {}) => {
+      const way = new THREE.CatmullRomCurve3(points.map(p => new V3(...p)), closed), n = Math.min(160, Math.max(6, Math.ceil(way.getLength() / Math.max(.006, r * .9)))), every = under().flat().filter(p => !p.op), trunk = every.filter(p => /hips|chest|neck/.test(p.bone)), body = trunk.length ? trunk : every, size = p => Math.max(...p.hi.map((v, i) => v - p.lo[i])), big = under().filter(g => g.some(p => size(p) > .06)).map(g => trunk.length ? g.filter(p => /hips|chest|neck|arm/.test(p.bone)) : g).filter(g => g.length), all = (x, y, z) => { let d = 1e3; for (const g of big) d = Math.min(d, field(g, x, y, z)); return d }, e = .003
+      const lay = p => { for (let i = 0; i < 30; i++) { const d = all(p.x, p.y, p.z), r = Math.hypot(p.x, p.z); if (d < .03 || r < .02) break; p.x -= p.x / r * d * .7; p.z -= p.z / r * d * .7 } for (let i = 0; i < 24; i++) { const d = all(p.x, p.y, p.z), g = new V3(all(p.x + e, p.y, p.z) - all(p.x - e, p.y, p.z), all(p.x, p.y + e, p.z) - all(p.x, p.y - e, p.z), all(p.x, p.y, p.z + e) - all(p.x, p.y, p.z - e)); if (g.lengthSq() < 1e-12) break; p.addScaledVector(g.normalize(), (lift - d) * .8); if (Math.abs(lift - d) < 5e-4) break } return p }
+      const spots = [...Array(n + 1).keys()].map(i => lay(way.getPoint(i / n))), at = i => spots[closed ? (i + n) % n : clamp(i, 0, n)]
+      for (let k = 0; k < 5; k++) { const soft = spots.map((p, i) => !closed && (i === 0 || i === n) ? p : p.clone().multiplyScalar(.4).addScaledVector(at(i - 1), .3).addScaledVector(at(i + 1), .3)); soft.forEach((p, i) => spots[i].copy(k > 2 ? lay(p) : p)) }
+      const on = p => bone ?? body.reduce((a, q) => { const d = dist(q, p.x, p.y, p.z); return d < a[0] ? [d, q.bone] : a }, [1e9, 'chest'])[1]
+      return spots.slice(1).map((p, i) => ({ shape: 'limb', from: spots[i].toArray(), to: p.toArray(), r, bone: on(p), blend: r * .5, ...extra }))
+    }
+    // A flat piece of cloth on the front or back that follows the body: c.patch({ y0: top, y1: bottom, w0: half width at the top, w1: at the bottom, x, back }).
+    def.patch = o => ({ shape: 'panel', on: skin, bone: 'chest', ...o })
     for (const [id, name, group, a, b] of settings) { const many = Array.isArray(a), value = dig(def.settings, id) ?? (id === 'height' ? def.height : undefined) ?? (many ? a[0] : a === undefined ? '#888888' : 1); control({ id, name, group, kind: many ? 'choice' : a === undefined ? 'color' : 'number', value, ...(many ? { options: a } : { min: a, max: b }) }) }
     return def
   }
@@ -407,16 +427,85 @@ float wv(vec2 p){return n3(vec3(p*vec2(.55,1.1)+uT*.22,uT*.3))+.45*n3(vec3(p*vec
 float fz=pow(1.-saturate(dot(normalize(vViewPosition),normal)),4.);diffuseColor.rgb=mix(mix(uDeep,diffuseColor.rgb,smoothstep(.45,1.15,w0)),diffuseColor.rgb*1.25,fz);diffuseColor.rgb+=smoothstep(1.2,1.42,w0)*.45*uW;`) }
       const w = new THREE.Mesh(g, m); w.position.set(at[0], level, at[1]); w.receiveShadow = true; w.userData.water = 1; return k.add(w)
     },
-    house({ w = 3, d = 2.6, h = 2.2, wall = '#e9dcc3', roof = '#a5473a', trim = '#6b4630', lit = 1, door = true, chimney = true } = {}) {
-      const g = new THREE.Group(), W = mat(wall, 'plaster'), T = mat(trim, 'wood'), R = mat(roof, 'stone'), rh = w * .5, L = mat('#ffd58a', 'plain', { glow: lit * 1.6 })
-      g.add(k.box([w, h, d], W, { at: [0, h / 2, 0], round: .03 }), k.box([w + .1, .25, d + .1], mat('#8b8178', 'stone'), { at: [0, .12, 0] }), k.extrude([[-w / 2, 0], [w / 2, 0], [0, rh]], d - .02, W, { at: [0, h, 0] }))
-      const sl = Math.hypot(w / 2, rh) + .3, an = Math.atan2(rh, w / 2)
-      for (const s of [-1, 1]) { for (let i = 0; i < 7; i++) { const u = (i + .5) / 7; const row = k.box([sl / 7 * 1.18, .07, d + .5], R, { round: .025 }); const c = sl * (1 - u) - .3; row.position.set(s * Math.cos(an) * (sl * u - .02), h + rh + .08 - Math.sin(an) * sl * u, 0); row.rotation.z = -s * (an - .07); g.add(row) } }
-      const win = (x, y, z, r = 0) => { const q = k.group_(k.box([.62, .74, .08], T), k.box([.5, .62, .1], L, { round: .005 }), k.box([.03, .62, .12], T, { round: .005 }), k.box([.5, .03, .12], T, { round: .005 }), k.box([.74, .07, .2], T, { at: [0, -.4, .04] })); q.position.set(x, y, z); q.rotation.y = r; return q }
-      g.add(win(w * .27, h * .56, d / 2 + .02), win(w / 2 + .02, h * .56, 0, Math.PI / 2), win(-w / 2 - .02, h * .56, 0, -Math.PI / 2)); if (!door) g.add(win(-w * .22, h * .56, d / 2 + .02)); if (h > 1.8) g.add(win(0, h + rh * .32, d / 2 + .02))
-      if (door) g.add(k.box([.85, 1.5, .1], T, { at: [-w * .2, .78, d / 2 + .02] }), k.box([.68, 1.36, .12], mat(roof, 'wood'), { at: [-w * .2, .74, d / 2 + .03] }), k.ball(.035, mat('#d9b25a', 'gold'), { at: [-w * .2 + .25, .72, d / 2 + .11] }), k.box([1.1, .14, .45], mat('#8b8178', 'stone'), { at: [-w * .2, .07, d / 2 + .25] }))
-      if (chimney) g.add(k.box([.38, 1.1, .38], mat('#8f6a5a', 'stone'), { at: [w * .27, h + rh * .8, -d * .2] }), k.box([.48, .1, .48], mat('#6f5247', 'stone'), { at: [w * .27, h + rh * .8 + .56, -d * .2] }))
+    /** A house with its door to +z. style: 'plaster', 'timber' (beams in the walls) or 'boards'. sign: 'fish', 'bread', 'anchor' or 'cup'. */
+    house({ w = 3, d = 2.6, h = 2.2, wall = '#e9dcc3', roof = '#a5473a', trim = '#6b4630', lit = 1, door = true, chimney = true, style = 'plaster', shutters = '#5f7f86', doorColor, plants = 1, sign = null, balcony = false, seed } = {}) {
+      const g = new THREE.Group(), r = rng(seed ?? Math.round((w * 7 + h * 31 + parseInt(wall.slice(1), 16) % 97) * 10)), W = mat(wall, style === 'boards' ? 'wood' : 'plaster'), T = mat(trim, 'wood'), rh = w * .5, L = mat('#ff8f24', 'plain', { glow: lit * .85 }), curtain = mat('#f3dcae', 'plain', { glow: lit * .35 }), stone = mat('#8b8178', 'stone'), iron = mat('#3a3740', 'metal'), shade = (c, a) => '#' + new Color(c).multiplyScalar(a).getHexString(), S = mat(shutters, 'wood'), F = d / 2
+      g.add(k.box([w, h, d], W, { at: [0, h / 2, 0], round: .03 }), k.extrude([[-w / 2, 0], [w / 2, 0], [0, rh]], d - .02, W, { at: [0, h, 0] }))
+      for (const [n, len, at] of [[Math.round(w / .42), w, x => [x, F + .02, 0]], [Math.round(d / .42), d, x => [w / 2 + .02, x, 90]], [Math.round(d / .42), d, x => [-w / 2 - .02, x, 90]]]) for (let q = 0; q < n; q++) { const [x, z, turn] = at((q + .5) / n * len - len / 2), hh = .2 + .14 * r(); g.add(k.box([len / n - .02, hh, .14], mat(shade('#8b8178', .82 + .34 * r()), 'stone'), { at: [x, hh / 2, z], rot: [0, turn, 0], round: .035 })) } // foundation stones
+      // The roof: a board under rows of curved tiles, each with its own shade, some a little out of line.
+      const sl = Math.hypot(w / 2, rh) + .3, an = Math.atan2(rh, w / 2), D = d + .56, rows = Math.ceil(sl / .21), cols = Math.ceil(D / .19), P = [], N = [], C = [], q = new Color(), base = new Color(roof)
+      for (const s of [-1, 1]) {
+        const X = new V3(s * Math.cos(an), -Math.sin(an), 0), up = new V3(s * Math.sin(an), Math.cos(an), 0), top = new V3(0, h + rh + .05, 0), sag = u => -.035 * Math.sin(u * Math.PI)
+        g.add(k.box([sl, .06, D - .08], T, { at: top.clone().addScaledVector(X, sl / 2).addScaledVector(up, -.035).toArray(), rot: [0, 0, -s * an / rad], round: .01 }))
+        for (let a = 0; a < rows; a++) for (let b = 0; b < cols; b++) {
+          const z0 = (b + (a % 2) * .5) / cols * D - D / 2 - .02, wid = D / cols * .97, u0 = a / rows * sl + .012 * (r() - .5), len = sl / rows * 1.28, lift = .03 * r() * (r() < .12 ? 2.4 : 1); q.copy(base).multiplyScalar(.74 + .42 * r()); if (r() < .06) q.lerp(new Color('#7d8a56'), .5)
+          const pt = (c, e) => top.clone().addScaledVector(X, u0 + len * e).addScaledVector(up, .022 + .042 * e + lift * e + .034 * Math.sin(c * Math.PI) + sag((z0 + D / 2) / D)).setZ(z0 + wid * c), nn = c => up.clone().addScaledVector(new V3(0, 0, 1), -Math.cos(c * Math.PI) * .75).normalize()
+          for (let c = 0; c < 3; c++) for (const [x, e] of s > 0 ? [[0, 0], [1, 1], [0, 1], [0, 0], [1, 0], [1, 1]] : [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) { const o = (c + (s > 0 ? 1 - x : x)) / 3, v = pt(s > 0 ? 1 - o : o, e), m = nn(s > 0 ? 1 - o : o); P.push(v.x, v.y, v.z); N.push(m.x, m.y, m.z); C.push(q.r, q.g, q.b) }
+        }
+        for (const z of [-D / 2 + .02, D / 2 - .02]) g.add(k.box([sl + .04, .15, .05], T, { at: top.clone().addScaledVector(X, sl / 2).addScaledVector(up, -.03).setZ(z).toArray(), rot: [0, 0, -s * an / rad], round: .012 }))
+        const eave = top.clone().addScaledVector(X, sl + .02); g.add(k.cylinder(.05, .05, D, iron, { at: [eave.x, eave.y - .02, 0], rot: [90, 0, 0] }), k.cylinder(.032, .032, h - .1, iron, { at: [s * (w / 2 + .05), h / 2 - .02, F - .1] }))
+      }
+      const tiles = new THREE.BufferGeometry(); tiles.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); tiles.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); tiles.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.add(k.mesh(tiles, mat('#ffffff', 'clay', { vertexColors: true, double: true })), k.cylinder(.07, .07, D + .02, mat(shade(roof, .8), 'stone'), { at: [0, h + rh + .11, 0], rot: [90, 0, 0] }))
+      const blooms = ['#e2574c', '#f2c14e', '#f3d9e4', '#d8608c'], win = (x, y, z, turn = 0, box = false, small = false) => {
+        const a = small ? .8 : 1, o = k.group_(k.box([.64 * a, .8 * a, .08], T, { round: .015 }), k.box([.52 * a, .68 * a, .1], L, { round: .005 }), ...[-1, 1].map(s => k.extrude([[0, .33], [-s * .2, .33], [-s * .13, .04], [-s * .04, -.32], [0, -.32]].map(([x, y]) => [x * a + s * .255 * a, y * a]), .012, curtain, { at: [0, 0, .052], round: 0 })), k.box([.03, .68 * a, .12], T, { round: .005 }), k.box([.52 * a, .03, .12], T, { at: [0, .06, 0], round: .005 }), k.box([.8 * a, .07, .2], T, { at: [0, -.43 * a, .04], round: .015 }))
+        if (!small) for (const s of [-1, 1]) { const open = 8 + 16 * r(), leaf = k.group_(k.box([.29, .78, .035], S, { at: [s * .15, 0, 0], round: .01 }), ...[-.24, 0, .24].map(yy => k.box([.24, .035, .05], mat(shade(shutters, .8), 'wood'), { at: [s * .15, yy, .01], round: .008 }))); leaf.position.set(s * .33, 0, .05); leaf.rotation.y = -s * open * rad; o.add(leaf) }
+        if (box && plants) { o.add(k.box([.74, .15, .2], mat(shade(trim, 1.2), 'wood'), { at: [0, -.5, .16], round: .015 }), k.leaves([[-.24, -.4, .18, .1], [0, -.38, .2, .12], [.24, -.4, .18, .1], [.1, -.5, .27, .07], [-.18, -.52, .27, .07]], { size: .07, color: '#5f8443', tip: '#a3bf5e' })); for (let i = 0; i < 9; i++) o.add(k.ball(.026 + .014 * r(), mat(blooms[i % 4], 'plain'), { at: [-.3 + i * .075, -.33 + .06 * r(), .2 + .1 * r()] })) }
+        o.position.set(x, y, z); o.rotation.y = turn; return o
+      }
+      const wy = Math.min(h * .58, 1.42); g.add(win(w * .24, wy, F + .02, 0, true), win(w / 2 + .02, wy, 0, Math.PI / 2), win(-w / 2 - .02, wy, 0, -Math.PI / 2)); if (!door) g.add(win(-w * .24, wy, F + .02)); if (h > 1.8) g.add(win(0, h + rh * .3, F + .02, 0, false, w < 2.6))
+      if (h > 2.95) g.add(win(-w * .24, h - .32, F + .02, 0, false, true), win(w * .24, h - .32, F + .02, 0, false, true))
+      if (style === 'timber') { const beam = (x0, y0, x1, y1) => g.add(k.box([Math.hypot(x1 - x0, y1 - y0), .11, .07], T, { at: [(x0 + x1) / 2, (y0 + y1) / 2, F + .012], rot: [0, 0, Math.atan2(y1 - y0, x1 - x0) / rad], round: .012 })); beam(-w / 2, h - .02, w / 2, h - .02); beam(-w / 2 + .05, .3, -w / 2 + .05, h); beam(w / 2 - .05, .3, w / 2 - .05, h); beam(-w / 2 + .1, h * .98, -w * .1, h + rh * .74); beam(w / 2 - .1, h * .98, w * .1, h + rh * .74); beam(0, h + rh * .62, 0, h + rh * .95) }
+      else if (style === 'plaster') for (let i = 0; i < 4; i++) { const x = (r() - .5) * w * .8, y = .35 + r() * (h - .6); if (Math.abs(x + w * .2) > .6 && Math.abs(x - w * .24) > .7) for (let b = 0; b < 5; b++) g.add(k.box([.17, .065, .03], mat(shade('#b0694e', .8 + .3 * r()), 'stone'), { at: [x + (b % 2) * .19 - (b > 2 ? .08 : 0), y + Math.floor(b / 2) * .08, F + .008], round: .012 })) } // bricks where the plaster fell off
+      if (door) {
+        const x = -w * .2, c = doorColor ?? shade(roof, .9); g.add(k.box([.95, 1.68, .1], T, { at: [x, .86, F + .02] })); for (let i = 0; i < 4; i++) g.add(k.box([.185, 1.5, .1], mat(shade(c, .88 + .2 * r()), 'wood'), { at: [x - .29 + i * .193, .84, F + .05], round: .014 }))
+        g.add(k.box([.3, .3, .115], T, { at: [x, 1.24, F + .055] }), k.box([.23, .23, .125], L, { at: [x, 1.24, F + .055], round: .005 }), k.ball(.035, mat('#d9b25a', 'gold'), { at: [x + .28, .78, F + .13] }), ...[.45, 1.02].map(y => k.box([.3, .035, .03], iron, { at: [x - .24, y, F + .11], round: .005 })), k.box([1.25, .13, .55], stone, { at: [x, .065, F + .3], round: .03 }), k.box([1.05, .1, .26], stone, { at: [x, .18, F + .16], round: .03 }))
+        for (const s of [-1, 1]) g.add(k.box([.06, .06, .42], T, { at: [x + s * .46, 1.83, F + .22], rot: [18, 0, 0], round: .01 })); g.add(k.box([1.2, .05, .52], mat(shade(roof, .86), 'wood'), { at: [x, 1.9, F + .26], rot: [16, 0, 0], round: .015 })); const l = k.lantern({ size: .2, power: 0 }); l.position.set(x + .62, 1.72, F + .16); g.add(l)
+      }
+      if (balcony && h > 2.6) { const y = h - .06; g.add(k.box([w * .66, .07, .62], T, { at: [0, y - .5, F + .3] })); for (let i = 0; i <= 8; i++) g.add(k.box([.035, .5, .035], T, { at: [(i / 8 - .5) * w * .64, y - .24, F + .58], round: .006 })); g.add(k.box([w * .68, .05, .06], T, { at: [0, y + .02, F + .58], round: .012 })) }
+      if (sign) { const x = w * .46, y = Math.min(h - .3, 2.15), b = k.group_(k.box([.5, .4, .035], T, { round: .03 }), k.box([.44, .34, .045], mat('#f1e4c6', 'plaster'), { round: .02 })), ink = mat('#33495a', 'plain'), both = o => { b.add(o); const c = o.clone(); c.position.z *= -1; b.add(c) }
+        if (sign === 'fish') { both(k.ball([.13, .06, .012], ink, { at: [-.02, 0, .025] })); both(k.ball([.045, .07, .012], ink, { at: [.14, 0, .025] })) } if (sign === 'anchor') { both(k.box([.03, .24, .012], ink, { at: [0, 0, .028] })); both(k.box([.14, .026, .012], ink, { at: [0, .06, .028] })); both(k.mesh(new THREE.TorusGeometry(.09, .015, 6, 20, Math.PI).rotateZ(Math.PI), ink, { at: [0, -.03, .028] })) }
+        if (sign === 'bread') both(k.ball([.13, .07, .02], mat('#c98a45', 'plain'), { at: [0, -.01, .025] })); if (sign === 'cup') { both(k.cylinder(.055, .075, .13, ink, { at: [-.02, -.01, 0] })); both(k.mesh(new THREE.TorusGeometry(.04, .012, 6, 16), ink, { at: [.07, 0, .028] })) }
+        b.position.set(x, y - .28, F + .42); b.rotation.y = Math.PI / 2; g.add(k.box([.04, .04, .75], iron, { at: [x, y, F + .35], round: .008 }), k.cylinder(.008, .008, .1, iron, { at: [x, y - .05, F + .25] }), k.cylinder(.008, .008, .1, iron, { at: [x, y - .05, F + .6] }), b); k.animate(t => { b.rotation.x = .05 * Math.sin(t * 1.3 + x * 5) }) }
+      if (plants > .5 && r() < .75) g.add(k.leaves(Array.from({ length: 9 }, (_, i) => [w / 2 - .1 - .22 * r(), .25 + i * h * .085, F + .04 + .03 * r(), .13 + .07 * r()]), { size: .085, color: '#557a40', tip: '#93b058' })) // ivy at a corner
+      if (chimney) g.add(k.box([.4, 1.15, .4], mat('#8f6a5a', 'stone'), { at: [w * .27, h + rh * .8, -d * .2] }), k.box([.5, .1, .5], mat('#6f5247', 'stone'), { at: [w * .27, h + rh * .8 + .58, -d * .2] }), k.cylinder(.1, .08, .22, mat('#b0694e', 'stone'), { at: [w * .27, h + rh * .8 + .72, -d * .2] }))
       return g
+    },
+    /** A wooden boat afloat: the origin is on the waterline in the middle and the bow points to +z. rig: 'sail', 'furled', 'cabin' or 'none'. It rocks by itself. */
+    boat({ length = 4, color = '#b5473c', stripe = '#f1e3c8', below = '#7a3b30', wood = '#9a6b42', rig = 'sail', sail = '#f3e2c2', seed = 1, rock = 1, lamp = true } = {}) {
+      const g = new THREE.Group(), r = rng(seed * 13 + 5), len = length, B = len * .19, H = len * .13, W = mat(wood, 'wood'), D = mat('#5d4030', 'wood'), line = mat('#c9b48a', 'cloth'), iron = mat('#3f3c42', 'metal'), P = [], C = [], q = new Color(), bare = new Color(wood)
+      const wide = u => B * (u > 0 ? 1 - u ** 2.6 : 1 - .34 * u * u), rim = u => H * (1 + .75 * u * u * (u > 0 ? 1 : .45)), low = u => -H * .75 + (u > .55 ? ((u - .55) / .45) ** 2 * H * 1.35 : 0)
+      const at = (u, v, out = 0, side = 1) => { const a = v * Math.PI / 2, b = wide(u), x = b * Math.sin(a) ** .72; return [side * (x + out * Math.min(1, .35 + v)), mix(low(u), rim(u), (1 - Math.cos(a)) * .75 + v * .25) - out * (1 - v), u * len / 2 + (u > .9 ? out * .5 : 0)] }
+      const face = (f, nu, nv, col, flip) => { for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) for (const [a, b] of flip ? [[0, 0], [0, 1], [1, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) { P.push(...f((i + a) / nu, (j + b) / nv)); const c = col((i + a) / nu, (j + b) / nv); C.push(c.r, c.g, c.b) } }
+      const rows = 7, shine = (base, s, k0) => (i, j) => { const w = k.fbm(i * 7 + s * 5, j * 1.5 + s * 9); return q.set(base).multiplyScalar(k0 * (.88 + .24 * k.fbm(i * 22 + s, j * 4))).lerp(bare, w > .6 ? Math.min(1, (w - .6) * 12) * .7 : 0).clone() }
+      for (const s of [1, -1]) for (let n = 0; n < rows; n++) { // planks that lap over each other, like a real clinker boat
+        const v0 = n / rows, v1 = (n + 1) / rows + .012, base = n === rows - 1 ? stripe : n < 3 ? below : color, tint = .86 + .24 * r(), P1 = (u, v, o) => at(u * 1.996 - 1, mix(v0, v1, v), o * len / 4, s), out = v => .03 * (1 - v) + .004
+        face((u, v) => P1(u, v, out(v)), 26, 2, shine(base, n + seed, tint), s < 0); face((u, v) => P1(u, v, out(v) - .03), 26, 2, shine(wood, n + 9, tint * .8), s > 0); face((u, v) => P1(u, 0, out(0) - .03 * (1 - v)), 26, 1, shine(base, n, tint * .55), s < 0)
+      }
+      for (const s of [1, -1]) face((u, v) => { const p = at(-.998, v, 0, 1); return [p[0] * u * s, p[1] + (1 - u) * (rim(-1) - p[1]) * .0, p[2]] }, 3, 10, shine(color, 3, .8), s > 0) // the flat stern
+      const hull = new THREE.BufferGeometry(); hull.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); hull.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); hull.computeVertexNormals(); g.add(k.mesh(hull, mat('#ffffff', 'wood', { vertexColors: true, along: 'z', double: true })))
+      const edge = (s, v, out, n = 24) => Array.from({ length: n + 1 }, (_, i) => at(i / n * 1.996 - 1, v, out, s)), t = len * .012
+      for (const s of [1, -1]) g.add(k.tube(edge(s, 1, t * .6), t * 1.5, W)); g.add(k.tube([...Array.from({ length: 12 }, (_, i) => { const u = -1 + i / 11 * 1.99; return [0, low(u) - t, u * len / 2] }), [0, rim(1) + len * .05, len / 2 + t * 2]], t * 1.6, D), k.tube([[-wide(-1), rim(-1), -len / 2], [0, rim(-1) + len * .012, -len / 2], [wide(-1), rim(-1), -len / 2]], t * 1.5, W))
+      g.add(k.box([B * 1.15, .03, len * .62], W, { at: [0, -H * .3, -len * .05], round: .008 })); for (const u of [-.55, -.05, .42]) g.add(k.box([wide(u) * 1.9, len * .014, len * .075], W, { at: [0, rim(u) * .55, u * len / 2], round: .01 }))
+      for (const s of [1, -1]) for (const u of [-.45, .15]) { const p = at(u, .97, len * .035, s); g.add(k.cylinder(len * .02, len * .02, len * .06, mat('#e8dcc4', 'rubber'), { at: [p[0], p[1] - len * .05, p[2]] }), k.cylinder(.006, .006, len * .05, line, { at: [p[0], p[1] - len * .005, p[2]] })) } // fenders
+      const mast = [0, 0, len * .1], top = len * (rig === 'cabin' ? .62 : .98), rope = (a, b, sag = 0) => g.add(k.tube([a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - sag, (a[2] + b[2]) / 2], b], len * .0024, line))
+      if (rig !== 'none') {
+        g.add(k.cylinder(len * .014, len * .008, top + H, W, { at: [0, (top - H) / 2, mast[2]] }), k.ball(len * .013, mat('#d9b25a', 'gold'), { at: [0, top, mast[2]] }))
+        rope([0, top * .96, mast[2]], [0, rim(1) + len * .04, len / 2]); for (const s of [1, -1]) rope([0, top * .9, mast[2]], at(.05, 1, 0, s)); rope([0, top * .96, mast[2]], [0, rim(-1), -len / 2], .02)
+        const flag = k.mesh(new THREE.PlaneGeometry(len * .1, len * .05, 8, 3), mat(color, 'cloth', { double: true, wind: .03 }), { at: [0, top * .97, mast[2] - len * .055], rot: [0, 90, 0] }); g.add(flag); k.animate(a => { flag.rotation.y = Math.PI / 2 + .25 * Math.sin(a * 2.3 + seed) })
+      }
+      if (rig === 'sail' || rig === 'furled') {
+        const y = rim(0) + len * .13, back = -len * .4, boom = k.cylinder(len * .011, len * .009, len * .5, W, { at: [0, y, mast[2] - len * .25], rot: [90, 0, 0] }); g.add(boom)
+        if (rig === 'sail') { // cloth with a belly, seams, a patch and rows of reef ties
+          const N = 14, f = (u, v) => { const yy = mix(y + len * .02, top * .92, v), z0 = mast[2] - len * .012, z1 = mix(back, mast[2] - len * .06, v ** .92), b = Math.sin(u * Math.PI) * Math.sin(Math.min(1, v * 1.1 + .1) * Math.PI) * len * .05; return [b, yy + (1 - v) * u * len * .02, mix(z0, z1, u)] }, sp = [], sc = [], base = new Color(sail)
+          for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]]) { const u = (i + a) / N, v = (j + b) / N; sp.push(...f(u, v)); q.copy(base).multiplyScalar((Math.floor((j + .5) / N * 5) % 2 ? .93 : 1) * (.93 + .1 * k.fbm(u * 4, v * 5 + seed))); sc.push(q.r, q.g, q.b) }
+          const c = new THREE.BufferGeometry(); c.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3)); c.setAttribute('color', new THREE.Float32BufferAttribute(sc, 3)); c.computeVertexNormals(); g.add(k.mesh(c, mat('#ffffff', 'cloth', { vertexColors: true, double: true })))
+          for (const v of [.2, .4, .6]) for (let i = 1; i < 6 - v * 4; i++) { const p = f(i / (6 - v * 4), v); g.add(k.cylinder(.005, .005, len * .03, line, { at: [p[0] + .012, p[1] - len * .014, p[2]] })) } for (const e of [0, 1]) g.add(k.tube(Array.from({ length: 9 }, (_, i) => f(e, i / 8)), len * .003, line))
+        } else { for (let i = 0; i < 7; i++) g.add(k.ball([len * .03, len * (.03 + .008 * r()), len * .045], mat(sail, 'cloth'), { at: [0, y + len * .03, mast[2] - len * (.05 + i * .065)] })); for (let i = 0; i < 6; i++) g.add(k.mesh(new THREE.TorusGeometry(len * .034, .006, 6, 16), line, { at: [0, y + len * .025, mast[2] - len * (.08 + i * .065)] })) }
+      }
+      if (rig === 'cabin') { const z = -len * .12, h = len * .2, w = B * 1.15, y = rim(0) * .7, glow = mat('#ffb65a', 'plain', { glow: 1 }), white = mat(stripe, 'wood'); g.add(k.box([w, h, len * .24], white, { at: [0, y + h / 2, z], round: .03 }), k.box([w * 1.2, len * .014, len * .3], mat(color, 'wood'), { at: [0, y + h + len * .008, z], round: .012 })); for (const s of [-1, 1]) g.add(k.box([w * .34, h * .4, .02], glow, { at: [s * w * .23, y + h * .64, z + len * .12], round: .005 }), k.box([.02, h * .4, len * .1], glow, { at: [s * w / 2, y + h * .64, z], round: .005 })); g.add(k.cylinder(len * .018, len * .016, len * .11, iron, { at: [w * .2, y + h + len * .06, z - len * .06] }), k.box([.02, h * .75, len * .07], D, { at: [w / 2, y + h * .38, z - len * .08], round: .005 })) }
+      if (lamp) { const l = k.lantern({ size: len * .05, power: 0 }); l.position.set(0, rig === 'none' ? rim(1) + len * .1 : top * .55, rig === 'none' ? len * .46 : mast[2] + len * .03); g.add(l) }
+      const coil = new THREE.Group(); for (let i = 0; i < 4; i++) coil.add(k.mesh(new THREE.TorusGeometry(len * .035 - i * .004, len * .005, 6, 22), line, { at: [0, i * len * .008, 0], rot: [90, 0, 0] })); coil.position.set(B * .3, rim(.42) * .55 + len * .012, len * .21); g.add(coil)
+      const out = k.group_(g); k.animate(a => { g.position.y = rock * .035 * Math.sin(a * 1.1 + seed * 2); g.rotation.z = rock * .035 * Math.sin(a * .9 + seed); g.rotation.x = rock * .02 * Math.sin(a * 1.3 + seed * 3) }); return out
     },
     lamp({ at = [0, 2, 0], color = '#ffc271', power = 6, reach = 9, flicker = .15 } = {}) { const l = new THREE.PointLight(color, power, reach, 1.8); l.position.set(...at); k.lamps.push(l); const s = at[0] * 7 + at[2]; k.animate(t => { l.intensity = power * (1 - flicker * noise(t * 7 + s)) }); return k.add(l) },
     lantern({ size = .3, color = '#ffc271', power = 3 } = {}) { const s = size, D = mat('#39323a', 'metal'), g = k.group_(k.cylinder(s * .3, s * .3, s * .07, D, { at: [0, -s * .95, 0] }), k.cylinder(s * .33, s * .08, s * .2, D, { at: [0, -s * .22, 0] }), k.cylinder(s * .2, s * .2, s * .62, mat(color, 'plain', { glow: 2.6 }), { at: [0, -s * .61, 0] }), k.mesh(new THREE.TorusGeometry(s * .14, s * .022, 8, 24), D, { at: [0, -s * .03, 0] })); for (let i = 0; i < 4; i++) g.add(k.cylinder(s * .022, s * .022, s * .66, D, { at: [Math.cos(i * 1.571) * s * .26, -s * .6, Math.sin(i * 1.571) * s * .26] })); const l = new THREE.PointLight(color, power, 7, 1.8); l.position.y = -s * .6; g.add(l); return g },

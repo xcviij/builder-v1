@@ -163,6 +163,7 @@ class Project(BaseModel):
     film_seconds: float = 0.0
     outdated: bool = False
     created: float = Field(default_factory=time.time)
+    demo: bool = False  # the example that comes with the studio
 
     @property
     def size(self) -> tuple[int, int]:
@@ -206,6 +207,16 @@ class Store:
             for s in p.scenes:
                 s.status = ""
             self.projects[p.id] = p
+
+    def example(self) -> None:
+        """Put the example film among the projects, once. If it is deleted, it stays away."""
+        source, mark = config.PACKAGE / "example", config.DATA / "example.txt"
+        if mark.exists() or not (source / "project.json").exists():
+            return
+        pid = json.loads((source / "project.json").read_text(encoding="utf-8"))["id"]
+        if not (config.DATA / "projects" / pid).exists():
+            shutil.copytree(source, config.DATA / "projects" / pid)
+        mark.write_text("The example film was added. Delete this file to get it back at the next start.\n", encoding="utf-8")
 
     def save(self, p: Project) -> None:
         with self.lock:

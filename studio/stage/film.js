@@ -3,6 +3,7 @@ import * as THREE from './three.module.js'
 import { depth, effect, EFFECTS, overlay } from './effects.js'
 import { makeKit, SKIES, setDesign, design, quality, look, LOOKS, time, setRim, setKey, clamp, mix, smooth, rng, noise, sdf, prepare } from './kit.js'
 import { Actor, character, moods, ACTS } from './actor.js'
+import { Solids } from './solids.js'
 
 const { Vector3: V3, Color } = THREE, rad = Math.PI / 180
 //            sky top, horizon, ground, sun color, sun power, sun height, sun side, fill, fog, exposure, rim, rim power, stars
@@ -88,7 +89,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
       if (!s.from) { pick('size', 'Size', s.size, SIZES); num('angle', 'Camera angle', s.angle ?? (s.on.length > 1 ? 12 : [28, -32, 18][i % 3]), -180, 180); pick('height', 'Camera height', typeof s.height === 'string' ? s.height : 'eye', ['low', 'eye', 'high', 'top']); pick('move', 'Camera move', s.move ?? (this.shots.length < 2 || i === 0 ? this.move : null) ?? ['push_in', 'orbit', 'still'][i % 3], ['push_in', 'pull_out', 'pan_left', 'pan_right', 'orbit', 'rise', 'sink', 'still']) }
       num('amount', 'How much it moves', s.amount ?? 1, 0, 2.5); num('lens', 'Lens (small is closer)', s.lens ?? LENS[s.size] ?? 32, 12, 75)
     }); this.shots.sort((a, b) => a.t - b.t); this.shots[0].t = 0; this.shots = this.shots.filter((s, i, q) => s.t < this.T && (!q[i + 1] || q[i + 1].t - s.t > .3 || i === 0))
-    this.scene.updateMatrixWorld(true); this.solids = []; kit.group.traverse(o => { if (o.isMesh && o.userData.solid) this.solids.push(o) })
+    this.scene.updateMatrixWorld(true); const firm = []; kit.group.traverse(o => { if (o.isMesh && o.userData.solid) firm.push(o) }); this.solids = new Solids(firm)
     this.letGo()
     this.air = air(spec.air, this.w / this.h); if (this.air) this.scene.add(this.air)
     this.act(0); this.shots.forEach((s, i) => { s.i = i; s.end = this.shots[i + 1]?.t ?? this.T; this.frameShot(s) })
@@ -97,8 +98,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
   }
   /** People who stand inside furniture, and shots where something right in front of the lens hides the scene. */
   crowded() {
-    const out = [], mats = new Map(), ray = new THREE.Raycaster(), busy = ['sit', 'sleep', 'climb', 'swim', 'kneel'], hit = (p, d, far) => { ray.set(p, d); ray.far = far; return ray.intersectObjects(this.solids, false).length > 0 }
-    for (const m of this.solids) for (const x of [].concat(m.material)) if (!mats.has(x)) { mats.set(x, x.side); x.side = THREE.DoubleSide }
+    const out = [], busy = ['sit', 'sleep', 'climb', 'swim', 'kneel'], hit = (p, d, far) => this.solids.hit(p, d, far)
     for (const a of this.list) { let old = null; for (let i = 0; i < 24; i++) {
       const t = (i + .5) / 24 * this.T, x = a.s('x', t), z = a.s('z', t); if (a.s('fly', t) > .3 || a.events.act.some(e => busy.includes(e.act) && t > e.t - .3 && t < e.t + (e.for ?? 1e6) + .3) || (old && Math.hypot(x - old[0], z - old[1]) < .12)) continue; old = [x, z]
       let n = 0; for (let j = 0; j < 8; j++) { const d = new V3(Math.sin(j * .785), 0, Math.cos(j * .785)); if ([.3, .5].some(h => hit(new V3(x, a.s('y', t) + a.tall * h, z), d, a.tall * .085))) n++ }
@@ -109,7 +109,6 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
       for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) if (hit(c.pos, f.clone().addScaledVector(r, (i / 2.5 - 1) * .9 * h * this.w / this.h).addScaledVector(up, (j / 1.5 - 1) * .85 * h).normalize(), near)) n++
       worst = Math.max(worst, n / 24)
     } if (worst > .3) out.push(`something close to the lens hides ${Math.round(worst * 100)}% of the picture in the shot at ${s.t.toFixed(1)}s`) }
-    for (const [m, side] of mats) m.side = side
     return out
   }
   /** Everything that makes a noise: the director's own cues, footsteps, effects and landings. pan runs from -1 to 1. */
@@ -198,7 +197,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     for (const extra of tries) for (const near of [1, .72]) { // step round, or closer, until nothing blocks the view
       s.yaw = base + want + extra * rad; s.near = near; let bad = 0
       for (const u of [.05, .5, .95]) { const t = mix(s.t, s.end, u), c = this.compute(s, t); if (this.kit.inside) { const q = this.kit.inside; if (Math.abs(c.pos.x) > q.w / 2 - .25 || c.pos.z < -q.d / 2 + .25 || c.pos.y > q.h - .15) bad += 2 }
-        for (const a of actors.length ? actors : [null]) { const p = a ? a.headAt(t) : c.at, d = p.clone().sub(c.pos), l = d.length(), r = new THREE.Raycaster(c.pos, d.normalize(), .05, Math.max(.06, l - .25)); if (this.solids.length && r.intersectObjects(this.solids, false).length) bad += 1.5
+        for (const a of actors.length ? actors : [null]) { const p = a ? a.headAt(t) : c.at, d = p.clone().sub(c.pos), l = d.length(); if (this.solids.hit(c.pos, d.normalize(), Math.max(.06, l - .25), .05)) bad += 1.5
           if (a) for (const b of this.list) if (b !== a) { const e = b.headAt(t).sub(c.pos), k = e.dot(d); if (k > 0 && k < l && e.addScaledVector(d, -k).length() < b.tall * .16) bad += 1 } } }
       const cost = bad * 10 + Math.abs(extra) * .02 + (1 - near) * 4; if (!best || cost < best.cost) best = { cost, yaw: s.yaw, near }
       if (!bad) break
@@ -269,8 +268,8 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
       if (!(h.t1 < this.T) || this.moved.has(h.object)) continue
       const next = Math.min(1e9, ...all.filter(x => x !== h && x.object === h.object && x.t0 >= h.t1 - .05).map(x => x.t0)); if (next < h.t1 + .1) continue
       this.act(h.t1 - .002); const o = h.object; o.updateMatrixWorld(true); const p = o.position.clone(), box = new THREE.Box3().setFromObject(o), foot = p.y - box.min.y
-      const below = this.solids.length ? new THREE.Raycaster(new V3(p.x, box.min.y + .08, p.z), new V3(0, -1, 0), 0, 30).intersectObjects(this.solids, false)[0]?.point.y : undefined
-      const rest = Math.max(below ?? -1e9, this.floor(p)) + foot; this.left.push({ o, t: h.t1, next, p, q: o.quaternion.clone(), rest })
+      const below = box.min.y + .08 - this.solids.cast(new V3(p.x, box.min.y + .08, p.z), new V3(0, -1, 0), 30)
+      const rest = Math.max(below,  this.floor(p)) + foot; this.left.push({ o, t: h.t1, next, p, q: o.quaternion.clone(), rest })
       const drop = p.y - rest; if (drop > .15) this.cues.push({ t: h.t1 + Math.sqrt(drop / 4.9), kind: 'thump', level: .3, size: .3, x: p.x, y: rest, z: p.z })
     }
   }
@@ -335,8 +334,8 @@ function inspect(a, film) {
 }
 /** Measured faults of a set. */
 function survey(film) {
-  const out = [], ray = new THREE.Raycaster(), down = new V3(0, -1, 0), all = []; film.kit.group.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.water) all.push(o) }); film.scene.updateMatrixWorld(true); let hit = 0, n = 0, slope = 0
-  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const x = i * .6, z = j * .6, g = film.floor({ x, z }); slope = Math.max(slope, Math.abs(g - film.floor({ x: 0, z: 0 }))); ray.set(new V3(x, g + 1.9, z), down); const h = ray.intersectObjects(all, false)[0]; n++; if (h && h.point.y > g + .12) hit++ }
+  const out = [], down = new V3(0, -1, 0); let hit = 0, n = 0, slope = 0
+  for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) { const x = i * .6, z = j * .6, g = film.floor({ x, z }); slope = Math.max(slope, Math.abs(g - film.floor({ x: 0, z: 0 }))); n++; if (film.solids.cast(new V3(x, g + 1.9, z), down, 1.78) < 1.78) hit++ }
   if (hit / n > .2) out.push(`${Math.round(hit / n * 100)}% of the stage in the middle (2.4 by 2.4 m) is blocked by objects`)
   if (slope > .5) out.push(`the ground rises ${slope.toFixed(1)} m across the stage, too steep to act on`)
   if (!film.kit.updates.length) out.push('nothing on this set moves')
@@ -365,7 +364,7 @@ export async function sheet(film, spec) {
   const out = []
   if (spec.mode === 'character') {
     const n = Object.keys(spec.cast)[0]; film.load({ ...spec, duration: 40, scene: 'function direct(k,s){}' }); const a = film.actors[n], far = 'ahead', E = a.events
-    E.look.push([0, far]); a.place(0, 0); for (const [t, m] of [[10, 'happy'], [13, 'sad'], [16, 'angry'], [19, 'surprised']]) a.feel(t, m); a.walk(24, 28, [0, a.tall * 3]); a.do(32, a.kind === 'quadruped' ? 'sit' : 'wave', { for: 4 }); a.prepare(40, film); a.talk = { fps: 30, data: Array(1200).fill(0).map((_, i) => i > 1080 ? 1 : 0) }
+    E.look.push([0, far]); a.place(0, 0); for (const [t, m] of [[10, 'happy'], [13, 'sad'], [16, 'angry'], [19, 'surprised'], [23, 'joy']]) a.feel(t, m); a.walk(24, 28, [0, a.tall * 3]); a.do(32, a.kind === 'quadruped' ? 'sit' : 'wave', { for: 4 }); a.prepare(40, film); a.talk = { fps: 30, data: Array(1200).fill(0).map((_, i) => i > 1080 ? 1 : 0) }
     film.calm = true; const T = a.tall, big = Math.max(T, a.long), v = (t, yaw, H, y, up = .1) => { film.act(t); const c = new V3(a.s('x', t), y, a.s('z', t)), d = H / 2 / Math.tan(14 * rad); return [t, { sharp: 1, pos: c.clone().add(new V3(Math.sin(yaw * rad) * d, up * d, Math.cos(yaw * rad) * d)), at: c, fov: 28, focus: d, H }] }, eyeY = a.headAt(0).y, fh = Math.max(T * .3, (a.box.max.y - a.def.joints.head[1]) * a.root.scale.x) * 1.9
     const H = big * 1.2, list = [v(1, 0, H, T * .5), v(1, 38, H, T * .5), v(1, 90, H, T * .5), v(1, 180, H, T * .5), v(26, 65, H, T * .5), v(34, 25, H * 1.15, T * .55), v(1, 18, fh, eyeY), v(11.5, 18, fh, eyeY), v(14.5, 18, fh, eyeY), v(17.5, 18, fh, eyeY), v(20.5, 18, fh, eyeY), v(38, 25, fh, eyeY)]
     list.push(v(1, 0, fh, eyeY), v(14.5, 0, fh * .92, eyeY), v(38, 32, fh * .92, eyeY), v(1, 90, fh, eyeY)) // large, for the face inspector
@@ -373,7 +372,8 @@ export async function sheet(film, spec) {
     for (const [t, c] of spec.only ? [].concat(spec.only).map(i => list[i]) : list.slice(0, 12)) { const w = c; if (t === 38) { w.at.set(a.s('x', t), eyeY, a.s('z', t)); } film.render(t, w); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'place') {
     film.load({ ...spec, duration: 8, cast: {} }); const y = (x, z) => film.floor({ x, z }), inside = film.kit.inside, V = (px, h, pz, ax, ay, az, fov) => ({ pos: new V3(px, y(px, pz) + h, pz), at: new V3(ax, y(ax, az) + ay, az), fov, focus: Math.hypot(px - ax, pz - az), H: 8, big: true })
-    const list = inside ? [V(0, 1.5, inside.d * .48, 0, 1, 0, 60), V(inside.w * .4, 1.3, inside.d * .42, -1, .9, -1, 50), V(-inside.w * .4, 1.3, inside.d * .42, 1, .9, -1, 50), V(0, 1, 2.6, 0, .8, 0, 34)] : [V(0, 1.7, 8.5, 0, 1.2, 0, 42), V(7, 1.5, 5, -1, 1, -1, 42), V(-7, 1.5, 5, 1, 1, -1, 42), V(0, 7, 17, 0, .5, -2, 42)]
+    const free = c => { for (let i = 0; i < 6; i++) { const d = c.at.clone().sub(c.pos), n = d.length(); let near = Infinity; for (const [x, z] of [[0, 0], [.6, 0], [-.6, 0]]) { near = Math.min(near, film.solids.cast(c.pos.clone().add(new V3(x, 0, z)), d.clone().normalize(), n * .7)) } if (near === Infinity) break; c.pos.y += 2; c.pos.z -= .8 } return c } // look over whatever stands in the way
+    const list = inside ? [V(0, 1.5, inside.d * .48, 0, 1, 0, 60), V(inside.w * .4, 1.3, inside.d * .42, -1, .9, -1, 50), V(-inside.w * .4, 1.3, inside.d * .42, 1, .9, -1, 50), V(0, 1, 2.6, 0, .8, 0, 34)] : [V(0, 1.7, 8.5, 0, 1.2, 0, 42), V(7, 1.5, 5, -1, 1, -1, 42), V(-7, 1.5, 5, 1, 1, -1, 42), free(V(0, 7, 17, 0, .5, -2, 42))]
     for (const c of spec.only !== undefined ? [list[spec.only]] : list) { film.render(3, c); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'shots') { // the start and end of every shot
     film.load(spec); const L = film.shots, each = L.length > 5 ? [.55] : L.length > 3 ? [.2, .85] : [.12, .5, .9]

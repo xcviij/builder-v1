@@ -1,7 +1,7 @@
 // Real faces: eyeballs with iris and cornea, lids with thickness, lips that part over teeth and a tongue.
 // Every expression is a mix of shapes, so the quick renderer and the film renderer move the same face.
 import * as THREE from './three.module.js'
-import { mat, sculptGeometry, clamp, mix, smooth, rng, noise } from './kit.js'
+import { LIDS, mat, sculptGeometry, clamp, mix, smooth, rng, noise } from './kit.js'
 
 const { Vector3: V3, Color } = THREE
 export const SHAPES = ['close', 'open', 'wide', 'narrow', 'smileL', 'smileR', 'frown', 'upper', 'lower', 'press', 'bite', 'puff']
@@ -31,7 +31,7 @@ function eyeball(e, side) {
     // Dark at the top where the lid shades it, a glowing crescent below, soft rays, and a dark ring around the edge.
     c.copy(iris).multiplyScalar(mix(.55, 1.15, smooth(pupil * .8, 1, v)) * (.86 + .28 * k)); c.lerp(new Color('#ffdca0').multiply(iris).multiplyScalar(3), .45 * glow * smooth(pupil * 1.35, pupil, v)); c.multiplyScalar(mix(.62, 1, smooth(.55, -.2, y)) + 1.5 * glow * smooth(.05, -.8, y) * smooth(1, .72, v)); c.multiplyScalar(mix(1, .2, smooth(.74, .98, v))); c.lerp(new Color('#070406'), smooth(pupil + .05, pupil - .02, p))
   }, true), mat('#ffffff', 'iris', { vertexColors: true, rough: .6 }), 'iris'))
-  g.add(mesh(grid(48, 14, (u, v) => { const a = v * (R + .12), b = .032 * (1 - smooth(.55, 1, v)); return at(a, u * 6.2832, 1.004 + b) }, null, true), mat('#000000', 'cornea', { opacity: .99, rough: .03 }), 'cornea'))
+  g.add(glintFollows(mesh(grid(48, 14, (u, v) => { const a = v * (R + .12), b = .032 * (1 - smooth(.55, 1, v)); return at(a, u * 6.2832, 1.004 + b) }, null, true), mat('#000000', 'cornea', { opacity: .99, rough: .03 }), 'cornea')))
   return g
 }
 
@@ -65,7 +65,7 @@ export const sockets = e => !e || e.kind === 'dot' || e.socket === false ? [] : 
       { op: 'cut', at: at(s[1] * mid), size: [s[0] * .98, s[1] * tall, deep * 1.6], rot: [0, turn * 180 / Math.PI, tilt], blend: s[0] * .05, bone: 'head' },
       { op: 'paint', at: at(s[1] * (mid + .075)), size: [s[0] * 1.08, s[1] * (tall + .05), deep * 1.8], rot: [0, turn * 180 / Math.PI, tilt], color: e.rim ?? '#2b1712', soft: s[0] * .03, bone: 'head' }]
   }
-  return [{ op: 'cut', at: at(0), size: [s[0] * 1.0, s[1] * 1.0, deep * 1.5], rot, blend: Math.min(...s) * (e.soft ?? .16), bone: 'head' }, ...(L > 0 && e.paint !== false ? [{ op: 'paint', at: at(s[1] * L * .35), size: [s[0] * (1 + L), s[1] * (1 + L * .9), deep * 1.7], rot, color: e.rim ?? '#2b1712', soft: s[0] * .05, bone: 'head' }] : [])]
+  return [{ op: 'cut', at: at(0), size: [s[0] * 1.0, s[1] * 1.0, deep * 1.5], rot, blend: Math.min(...s) * (e.soft ?? .16), bone: 'head' }, ...(L > 0 && e.paint !== false ? [{ op: 'paint', at: at(s[1] * L * .7), size: [s[0] * (1 + L * .75), s[1] * (1 + L * .5), deep * 1.7], rot, color: e.rim ?? '#2b1712', soft: s[0] * .05, bone: 'head' }] : [])]
 })
 export function buildEyes(e, put) {
   const at = [].concat(Array.isArray(e.at[0]) ? e.at : [e.at, [-e.at[0], e.at[1], e.at[2]]]), size = [].concat(e.size ?? .05), s = [size[0], size[1] ?? size[0], size[2] ?? size[0]]
@@ -73,16 +73,18 @@ export function buildEyes(e, put) {
     const side = p[0] < 0 ? -1 : 1, turn = side * (e.turn ?? 0) * Math.PI / 180, dir = new V3(Math.sin(turn), 0, Math.cos(turn)), dot = e.kind === 'dot', deep = dot ? s[2] : Math.max(s[2], Math.min(s[0], s[1]) * .92)
     const g = new THREE.Group(), c = new V3(...p).addScaledVector(dir, dot ? s[2] * .34 : s[2] - deep); g.scale.set(s[0], s[1], deep); g.rotation.y = turn; put(g, c)
     const ball = eyeball(e, side), top = lid(e, 1, e.lashes ?? 0), low = lid(e, -1, (e.lashes ?? 0) > .4 ? e.lashes : 0); g.add(ball, top, low); g.userData.node = 1
-    Object.assign(g.userData, { side: at.length > 1 ? side : 0, turn, hood: e.lids ? 1 - Math.asin(e.lids[0] * .955) / 1.22 : e.hood ?? 0, ball, top, low, c, R: Math.max(s[0], s[1]), dot: e.kind === 'dot', limit: Math.max(.12, 1.02 - (e.irisSize ?? .62) * .75) }); return g
+    Object.assign(g.userData, { side: at.length > 1 ? side : 0, slant: e.lids ? (e.tilt ?? 0) * .1 : 0, turn, hood: e.lids ? 1 - Math.asin(e.lids[0] * .955) / 1.22 : e.hood ?? 0, ball, top, low, c, R: Math.max(s[0], s[1]), dot: e.kind === 'dot', limit: Math.max(.12, 1.02 - (e.irisSize ?? .62) * .75) }); return g
   })
 }
 /** Points a pair of eyes and sets their lids. lift and rise are how far the lids stand open, from 1 (wide) to -1. */
+/** The bright spot in an eye stays below the upper lid, so that eyes never go dead when they are half closed. */
+const edge = new V3(), glintFollows = m => { m.onBeforeRender = (r, s, cam) => { const g = m.parent.parent, a = g?.userData.open; edge.set(0, a === undefined ? 1 : Math.sin(a), a === undefined ? 0 : Math.cos(a)); if (a !== undefined) edge.transformDirection(g.matrixWorld).transformDirection(cam.matrixWorldInverse); LIDS.value = edge.y; m.material.uniformsNeedUpdate = true }; return m }
 export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   const u = g.userData, a = clamp(yaw - u.turn, -u.limit, u.limit), b = clamp(pitch, -u.limit * .8, u.limit * .8)
   u.ball.rotation.set(b, a, 0, 'YXZ')
   // Open lids are out of sight inside the head. A smile closes the eyes upwards, into two happy arcs.
-  const arc = smooth(.25, 1, rise) * .42, H = u.hood, top = Math.max(arc - .02, mix(-.14, 1.22, clamp((lift + .16) / 1.16, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift)), low = arc > .01 ? mix(-1.25, arc, clamp((rise + .95) / 1.95)) : rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise))
-  u.top.rotation.set(-top, 0, -tilt * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1, 0, -tilt * .3 * u.side, 'ZXY')
+  const arc = smooth(.25, 1, rise) * .42, H = u.hood, top = Math.max(arc - .02, mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift)), low = arc > .01 ? mix(-1.25, arc, clamp((rise + .95) / 1.95)) : rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise))
+  u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1, 0, tilt * .3 * u.side, 'ZXY')
 }
 
 // ---------------------------------------------------------------- mouth

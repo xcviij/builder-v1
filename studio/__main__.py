@@ -28,6 +28,9 @@ def main() -> None:
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--tailscale", action="store_true", help="also allow your own devices, through `tailscale serve`")
     args = ap.parse_args()
+    from .server import store
+
+    store.example()
     url = f"http://127.0.0.1:{args.port}"
     print(f"\n  Story Studio is running at {url}\n")
     if args.tailscale:

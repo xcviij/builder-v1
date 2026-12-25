@@ -20,6 +20,7 @@ export async function openFilm(id, to = 'film', which = '') {
 }
 function show(p, keep) {
   clearTimeout(poll);
+  if (p.error && busy(S.film ?? p) && S.film?.id === p.id) toast(p.error);
   if (busy(p)) poll = setTimeout(() => openFilm(p.id, tab, item).catch(e => { toast(e.message); poll = setTimeout(() => show(p), 5000); }), 1200);
   S.film = p;
   if (!tabs(p).some(([id]) => id === tab)) tab = 'film';
@@ -29,9 +30,10 @@ function show(p, keep) {
   if (!$('.film-page')) app.innerHTML = '<div class="film-page"><div id="head"></div><nav class="tabs" aria-label="Parts of the film"></nav><div id="banner"></div><div id="body"></div></div>';
   $('.film-page').className = `film-page ${p.aspect}`;
   put('#head', head(p)); put('.tabs', tabs(p).map(([id, l]) => `<a href="${link(p, id)}" ${id === tab ? 'aria-current="page"' : ''}>${l}</a>`).join(''));
+  const here = $('.tabs [aria-current]'), row = $('.tabs'); if (here && row.dataset.at !== tab) { row.dataset.at = tab; row.scrollLeft = here.offsetLeft - (row.clientWidth - here.offsetWidth) / 2; }
   put('#banner', banner(p)); progress(p);
   // Redraw a page only when something on it changed, so that nobody loses what they are typing, playing or looking at.
-  const key = JSON.stringify([tab, item, p.id, { ...p, progress: 0, step: 0, detail: 0, status: 0, spent: 0, quote: 0, limit: 0, scenes: p.scenes.map(s => ({ ...s, status: 0 })) }, tab === 'film' && busy(p)]);
+  const key = JSON.stringify([tab, item, p.id, { ...p, progress: 0, step: 0, detail: 0, status: 0, error: 0, spent: 0, quote: 0, limit: 0, scenes: p.scenes.map(s => ({ ...s, status: 0 })) }, tab === 'film' && busy(p)]);
   if (key !== drawn && !keep) body(p);
   drawn = key;
   $$('#body .work').forEach(f => { f.disabled = busy(p); });
@@ -52,9 +54,9 @@ function banner(p) {
   const cost = p.quote.likely ? ` · up to ${usd(p.quote.limit)}` : '', time = p.quote.minutes ? ` It takes ${wait(p.quote.minutes)}.` : '';
   const go = label => `<button class="primary" data-do="build">${label}${cost}</button>`, late = p.scenes.filter(s => s.stale).length;
   let out = '';
-  if (p.error) out += `<div class="notice"><p>${esc(p.error)}</p>${p.film ? '' : go('Continue')}</div>`;
-  else if (p.status === 'review') out += `<div class="notice"><p>Look through the story, cast and places, and change anything you like. Happy with them?${time}</p>${go('Make the film')}</div>`;
-  else if (!p.film) out += `<div class="notice"><p>Pick up where it stopped.${time}</p>${go('Continue')}</div>`;
+  if (p.error) out += `<div class="notice" role="alert"><p>${esc(p.error)}</p><div class="actions"><button ${p.status === 'error' ? 'class="quiet"' : ''} data-do="seen">Close</button>${p.status === 'error' ? go('Continue') : ''}</div></div>`;
+  if (p.status === 'review') out += `<div class="notice"><p>Look through the story, cast and places, and change anything you like. Happy with them?${time}</p>${go('Make the film')}</div>`;
+  else if (!p.film && !(p.error && p.status === 'error')) out += `<div class="notice"><p>Pick up where it stopped.${time}</p>${go('Continue')}</div>`;
   if (p.film && (p.outdated || late)) out += `<div class="notice"><p>You've made changes since this version${late ? `, and ${count(late, 'scene')} will be drawn again` : ''}.${time}</p>${go('Update film')}</div>`;
   if (p.warnings.length) out += `<div class="notice"><ul>${p.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>`;
   return out;
@@ -356,6 +358,7 @@ app.addEventListener('click', ev => {
     if (S.film.quote.limit > agreed) { show(S.film); throw new Error('Your edit changed the price. Check it, then press the button again.'); }
     show(await api(`${base}/build`, 'POST', { approve: agreed }));
   });
+  else if (d.do === 'seen') act(b, async () => show(await api(`${base}/seen`, 'POST')));
   else if (d.do === 'again') again(p, false);
   else if (d.do === 'sequel') again(p, true);
   else if (d.do === 'add') act(b, async () => { await saveWords(); const q = await api(`${base}/scenes`, 'POST', { after: item }); location.hash = link(q, 'scenes', q.added); });

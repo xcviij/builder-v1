@@ -11,10 +11,10 @@ const RATE = 60
 
 //          brow up, tilt, upper lid, lower lid, smile, open, wide, head down, ears down, energy
 const MOODS = {
-  neutral: [0, 0, .04, 0, .16, 0, 1, 0, 0, .5], happy: [.3, -.08, 0, .22, .8, 0, 1.05, -3, 0, 1], joy: [.5, -.12, -.05, .4, 1, .62, 1.08, -6, 0, 1.6],
-  sad: [.3, -.8, .16, .05, -.75, 0, .85, 14, .8, .2], angry: [-.6, .9, .3, .25, -.55, .05, 1, 6, .7, .8], afraid: [.8, -.6, -.12, 0, -.45, .22, .9, -3, .9, 1.2],
+  neutral: [0, 0, .04, 0, .16, 0, 1, 0, 0, .5], happy: [.3, -.08, 0, .42, .8, 0, 1.05, -3, 0, 1], joy: [.5, -.12, 0, .8, 1, .62, 1.08, -6, 0, 1.6],
+  sad: [.35, -.95, .06, .05, -.75, 0, .85, 14, .8, .2], angry: [-.6, .9, .3, .25, -.55, .05, 1, 6, .7, .8], afraid: [.8, -.6, -.12, 0, -.45, .22, .9, -3, .9, 1.2],
   surprised: [1, -.1, -.2, 0, .05, .5, .65, -6, -.2, .7], tired: [-.1, -.25, .45, .12, -.12, 0, .9, 12, .5, .15], determined: [-.35, .4, .12, .15, .1, 0, 1, 2, -.1, .7],
-  curious: [.5, .1, .02, 0, .2, .06, .85, 2, -.3, .6], love: [.35, -.3, .1, .45, .85, 0, 1, 3, .1, .8], proud: [.2, .05, .2, .25, .6, 0, 1, -9, 0, .6],
+  curious: [.5, .1, .02, 0, .2, .06, .85, 2, -.3, .6], love: [.35, -.3, .1, .7, .85, 0, 1, 3, .1, .8], proud: [.2, .05, .2, .38, .6, 0, 1, -9, 0, .6],
 }
 MOODS.scared = MOODS.afraid; MOODS.excited = MOODS.joy; MOODS.sleepy = MOODS.tired; MOODS.worried = MOODS.afraid.map((v, i) => i === 5 ? 0 : v * .6)
 export const moods = Object.keys(MOODS)
@@ -65,9 +65,10 @@ export class Actor {
       const m = new THREE.SkinnedMesh(geo, mat('#ffffff', p.mat ?? 'skin', { ...p, actor: 1, vertexColors: true, paints }))
       m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = here ? 'face' : p.name ?? p.mat ?? 'skin'; this.root.add(m); if (moves) { m.updateMorphTargets(); this.faces.push(m) }
       const pile = design.mats?.[p.mat ?? 'skin'] === 'plush' ? design.pile : design.mats?.[p.mat ?? 'skin'] ? 0 : null, fluff = look.toon || look.clay || p.fluff === 0 && !pile ? 0 : pile ?? p.fluff ?? { fur: .012, wool: .003 }[p.mat] ?? 0
+      const over = fluff ? def.pieces.filter(q => q !== p && q.parts && q.noFace && !['fur', 'wool', 'feather', 'hair'].includes(q.mat)).flatMap(q => q.parts.flat(9).filter(x => x && !x.op).map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? q.blend ?? .04) }))) : []
       const coat = fluff && sculptGeometry(p.parts, { blend: p.blend ?? .04, detail: (p.detail ?? 1) * .5, bones: index, tint: p.tint }).geo // fur hides a coarser shape, which draws much faster
-      if (fluff) { geo.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(geo.attributes.position, def.face), 1)); m.userData.fluff = [pile ? 'plush' : p.mat, fluff, pile ? .5 : p.comb ?? 1, p.dense ?? 1] }
-      if (coat) coat.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(coat.attributes.position, def.face), 1))
+      if (fluff) { geo.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(geo.attributes.position, def.face, over), 1)); m.userData.fluff = [pile ? 'plush' : p.mat, fluff, pile ? .5 : p.comb ?? 1, p.dense ?? 1] }
+      if (coat) coat.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(coat.attributes.position, def.face, over), 1))
       if (coat) for (let i = 1; i <= 5; i++) { const f = new THREE.SkinnedMesh(coat, mat('#ffffff', p.mat, { ...p, actor: 1, vertexColors: true, paints, shell: i / 5, fluff: fluff * this.box.union(geo.boundingBox ?? (geo.computeBoundingBox(), geo.boundingBox)).max.y, bump: 0 })); f.bind(skeleton, new M4()); f.receiveShadow = true; f.frustumCulled = false; this.root.add(f) }
       geo.computeBoundingBox(); this.box.union(geo.boundingBox)
     }
@@ -80,11 +81,12 @@ export class Actor {
   // ---------------------------------------------------------------- face
 
   /** Fur grows everywhere except over the eyes and mouth. */
-  bare(pos, f) {
+  /** How long the coat may be at each point: short round the eyes and mouth, and pressed flat under straps, scarves and clothes. */
+  bare(pos, f, over = []) {
     const out = new Float32Array(pos.count).fill(1), near = [], e = f.eyes, m = f.mouth, p = new V3()
     if (e) { const r = [].concat(e.size ?? .05); for (const a of Array.isArray(e.at[0]) ? e.at : [e.at, [-e.at[0], e.at[1], e.at[2]]]) near.push([new V3(...a), Math.max(...r) * 1.05, Math.max(...r) * 1.8]) }
-    if (m) for (const u of [-.4, 0, .4]) near.push([new V3(m.at[0] + u * (m.width ?? .1), m.at[1], m.at[2]), (m.width ?? .1) * .5, (m.width ?? .1) * .85])
-    for (let i = 0; i < out.length; i++) { p.fromBufferAttribute(pos, i); for (const [c, a, b] of near) out[i] = Math.min(out[i], smooth(a, b, p.distanceTo(c))) }
+    if (m) for (const u of [-.4, 0, .4]) near.push([new V3(m.at[0] + u * (m.width ?? .1), m.at[1], m.at[2]), (m.width ?? .1) * .42, (m.width ?? .1) * 1.25])
+    for (let i = 0; i < out.length; i++) { p.fromBufferAttribute(pos, i); for (const [c, a, b] of near) out[i] = Math.min(out[i], smooth(a, b, p.distanceTo(c))); if (over.length && out[i]) { const by = over.filter(q => p.x > q.lo[0] - .05 && p.x < q.hi[0] + .05 && p.y > q.lo[1] - .05 && p.y < q.hi[1] + .05 && p.z > q.lo[2] - .05 && p.z < q.hi[2] + .05); if (by.length) out[i] *= smooth(.006, .034, sdf(by, p.x, p.y, p.z)) } }
     return out
   }
   project(x, y, f, eps) {
@@ -106,7 +108,7 @@ export class Actor {
           if (side < 0) { geo.scale(-1, 1, 1); const I = geo.index.array; for (let i = 0; i < I.length; i += 3) [I[i], I[i + 1]] = [I[i + 1], I[i]]; geo.computeVertexNormals() }
           group.add(new THREE.Mesh(geo, mat('#ffffff', 'strand', { vertexColors: true }))); group.userData = { side, base: null }
           const c = new V3(p[0], p[1] + s[1] * (b.gap ?? 1.35), p[2]), q = this.project(0, 0, { ...frame, at: c, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) }, th * .35)
-          put(group, q); group.rotation.y = side * ((e.turn ?? 0) + 12) * rad; Object.assign(group.userData, { c, H, th, size: s[1], frame: { ...frame, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) } }); group.children[0].castShadow = false; this.brows.push(group)
+          put(group, q); group.rotation.y = side * ((e.turn ?? 0) + 12) * rad; Object.assign(group.userData, { c, H, th, raise: b.raise, size: s[1], frame: { ...frame, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) } }); group.children[0].castShadow = false; this.brows.push(group)
         }
       })
     }
@@ -253,8 +255,8 @@ export class Actor {
   expression(t, c, talk, M) {
     const j = Math.floor(t / 2.7 + this.seed * .37), f = (t / 2.7 + this.seed * .37 - j) * 2.7, at = .4 + 1.6 * noise(j * 5.7, this.seed), lid = q => q < -.067 ? 0 : q < 0 ? smooth(-.067, 0, q) : q < .04 ? 1 : 1 - smooth(.04, .19, q), bl = lid(f - at), twice = noise(j * 9.1, 3) > .7 ? lid(f - at - .34) : 0, shut = this.stage.calm ? c.blink : clamp(Math.max(bl, twice, c.blink))
     const merry = c.merry ?? 0
-    for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.16, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.12, shut), M[1] * .3 * (1 - shut * .7)) }
-    for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, M[1]) * size * .22, (M[0] * .5 - Math.max(0, M[1]) * .3 + talk * .12) * size, 0)) }, th * .35)).sub(H); b.rotation.z = side * M[1] * 26 * rad }
+    for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.2, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.06, shut), M[1] * .3 * (1 - shut * .7)) }
+    for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, M[1]) * size * .22, (M[0] * .5 - Math.max(0, M[1]) * .3 + talk * .12) * size, 0)) }, th * .35 + (b.userData.raise ?? 0))).sub(H); b.rotation.z = side * M[1] * 26 * rad }
     let blow = 0; for (const [a, b] of this.events.breath) blow = Math.max(blow, smooth(a - .2, a, t) * smooth(b + .25, b, t))
     const open = Math.max(blow * .7, M[5] * (1 - .5 * talk), talk * .8, c.mouth), round = talk > .05 ? noise(t * 7, this.seed) : .5, w = this.shape = Object.fromEntries(SHAPES.map(n => [n, 0]))
     if (this.bones.jaw) this.bones.jaw.rotation.x = open * 24 * rad

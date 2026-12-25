@@ -64,7 +64,10 @@ const c = k.animal({ species, ... }), all optional:
 Both return a description you can add to before k.character(c):
 - c.spots: useful points on the body as [x,y,z], in the same units as your parts. People: crown, forehead, face, neck, shoulderL, chest, back, belt, hipL, handL, footL. \
 Animals: crown, forehead, neck, chest, back, handL, footL, tailTip. chest, back and belt lie on the surface of the clothes or coat.
-- c.on(x, y) is the point on the surface at the front of the body or clothes, c.on(x, y, 'back') behind, c.on(x, z, 'top') from above, with a fourth number to lift it off. Place badges, straps and cords with it, so that they touch.
+- c.on(x, y) is the point on the surface at the front of the body or clothes, c.on(x, y, 'back') behind, c.on(x, z, 'top') from above, with a fourth number to lift it off. Place badges and small things with it, so that they touch.
+- ...c.wrap([[x,y,z], ...], { r:.011, color, closed:false }) gives the parts of a strap, belt, cord or scarf that lies on the body all along its way, front, side and back: the points only \
+show the way round, four to nine are enough. Never draw a strap with k.curve. c.patch({ y0, y1, w0, w1, x:0, back:false, lift:.012, thick:.006, color }) gives a flat piece of cloth on the front \
+or back, from height y0 down to y1, reaching w0 to each side at the top and w1 at the bottom: bibs, scarf points, aprons, pockets.
 - c.pieces.push({name, mat, noFace:true, blend, detail, parts:[...]}): your own details, built with sculpted parts, each part with bone:'<joint>'. Bones: hips, chest, neck, head, \
 armL, foreL, handL, legL, shinL, footL (and R), earL, tail1, tail2, tail3. A piece is one skin with one material. noFace keeps the face free of it.
 - c.loose.name = {parent:'chest', at:[x,y,z], sway:1, trail:1}: a bone for something that swings. Names ending in L are mirrored.
@@ -84,8 +87,8 @@ unless the description asks for something else: they are tuned already. A wide m
 - One clear outline: exaggerate one thing, such as huge ears, a tiny body or an enormous scarf. People should know the character from its shadow.
 - Two or three main colors and one accent, with light and dark areas that separate head, body and legs. Avoid pure colors: reds lean to brick, blues to slate.
 - Tell who they are through things: what they wear, carry, mended or collected. Three to six details of your own, in different materials, large enough to be seen from three metres.
-- Details follow the body: bands wrap, straps lie on the surface, bags hang, loose things swing. Build on c.spots so that they fit. Fur stands out about .02 from the surface, so lift \
-things on fur by that much.
+- Details follow the body: bands wrap, straps lie on the surface, bags hang, loose things swing. Build on c.spots so that they fit. Fur lies flat by itself under pieces with \
+noFace:true, so straps and scarves rest on it; other things on fur need about .02 of lift.
 - Asymmetry gives life: one patch, one folded ear, a bag on one side.
 - Heights in metres: grown people 1.5 to 1.85, children 1 to 1.25, small animals .6 to 1 so that they share a frame with people.
 {design}
@@ -104,7 +107,7 @@ PERSON_SETTINGS = """{age:'toddler'|'child'|'teen'|'adult'|'elder', height: metr
  head:{size:1, width:1, jaw:1, chin:1, cheeks:1, brow:1}, ears:{size:1, out:1}, nose:{size:1, width:1, length:1, up:.3},
  eyes:{color, size:1, apart:1, height:0, tilt:0, lashes:.35, open:1}, brows:{color, thick:1, arch:1}, mouth:{size:1, lips:1, color, curve:.16},
  hair:{style:{hair}, color, tip, streak, length, volume:1, curl:0 to 1.6, fringe:'none'|'side'|'straight', part:.25, ribbon} or null, beard:{style:'stubble'|'short'|'full'|'long'|'moustache', color},
- top:{kind:'sweater'|'shirt'|'tee'|'vest'|'coat'|'hoodie'|'dress'|'robe'|'armour'|'none', color, trim, collar:'crew'|'roll'|'shirt'|'v', pattern:'stripes'|'dots'|'star'|'heart'|'patch', accent, sleeves:'short'|'none', mat},
+ top:{kind:'sweater'|'shirt'|'tee'|'vest'|'coat'|'hoodie'|'dress'|'robe'|'armour'|'none', color, trim, collar:'crew'|'roll'|'shirt'|'v', pattern:'stripes'|'dots'|'star'|'heart'|'patch', accent, sleeves:'short'|'none', mat:'rubber' for oilskin and raincoats, under:'#color of a roll-neck under a coat', pockets:true},
  bottom:{kind:'trousers'|'shorts'|'skirt'|'longskirt'|'dungarees'|'none', color, trim}, shoes:{kind:'boots'|'shoes'|'trainers'|'sandals'|'bare', color, high:1},
  hat:{kind:'beanie'|'cap'|'flatcap'|'straw'|'wizard'|'crown'|'bow'|'hood', color, trim}, glasses:{color}, scarf:{color}, cape:{color}, bag:{color}}"""
 ANIMAL_SETTINGS = """species: fox, cat, dog, bear, rabbit, mouse, wolf, lion, tiger, deer, pig, elephant, dragon, dinosaur, frog, owl, bird, penguin, monster. Start from the nearest one and change it: a badger is a \
@@ -133,7 +136,8 @@ The window is 1.5 m wide, from 1 to 2.4 m high, in the middle of its wall. Sunli
 Add lamps for warmth, and fill it with furniture.
 - k.water({level,color,deep,waves,at:[x,z],size}). k.grass({n:9000,area:14,where:(x,z)=>true,height:.22,color,tip}).
 - k.tree({kind:'round'|'pine'|'birch'|'blossom'|'palm'|'bare',height,color,seed}), k.bush({size,color,tip,seed}), k.rock({size,color,seed,flat}), \
-k.flower({height,color,center}), k.house({w,d,h,wall,roof,trim,lit,door,chimney}) with its door to +z, k.lantern({size,color,power}). They return an \
+k.flower({height,color,center}), k.house({w,d,h,wall,roof,trim,lit,door,chimney,style:'plaster'|'timber'|'boards',shutters:'#color',doorColor,sign:'fish'|'bread'|'anchor'|'cup',balcony:true,plants,seed}) with its door to +z, \
+k.boat({length,color,stripe,below,rig:'sail'|'furled'|'cabin'|'none',sail,seed}) with its waterline at y=0 and its bow to +z, k.lantern({size,color,power}). They return an \
 object: set its position and add it.
 - k.scatter([objectA, objectB], count, r=>[x,z] or null to skip, {scale:[.7,1.3], seed}) places many cheaply. r() gives chance. Use it for trees, rocks, \
 flowers and bushes. Make two or three variants, not one per copy.
@@ -143,7 +147,7 @@ k.sculpt(parts, {mat, blend, detail, at, rot}), k.group_(...objects), k.leaves([
 - k.add(object) puts it in the world. k.lamp({at,color,power:6,reach:9,flicker:.15}) is a light: power 3 to 8 indoors, up to 15 outdoors. k.mesh(geometry, material, {at,rot}) takes any three.js geometry. k.animate(t=>{...}) moves things, t in seconds.
 
 WHAT MAKES IT WORK
-- One clear idea and landmark, then layers: large shapes, medium, small clutter. Things near the edges frame the shot. Far shapes close the horizon on \
+- One clear idea and landmark, then layers: large shapes, medium, small clutter. Things near the edges frame the shot. Give each house in a street another style, height, color and seed, and turn it a little. Boats lie 5 m or more from a quay, or its edge hides them. Far shapes close the horizon on \
 every side, including behind the camera at +z.
 - A limited palette with one accent. Vary each copy's color, size and turn a little. Real places are worn, leaning and overgrown.
 - Something always moves: water, boats, birds, smoke, washing, leaves.
