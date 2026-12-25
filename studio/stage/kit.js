@@ -69,7 +69,7 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
     Object.assign(s.uniforms, u)
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;varying vec3 vPlain;uniform float uT,uWind,uShell,uFluff;' + (o.shell ? 'attribute float aFluff;varying float vFl;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vObj=position;vPlain=normalize(normalMatrix*normal);${o.shell ? 'vFl=aFluff;transformed+=(normal*uFluff*uShell+vec3(0.,-.4,0.)*uFluff*uShell*uShell)*aFluff;' : ''}
+vObj=position;vPlain=normalize(transformedNormal);${o.shell ? 'vFl=aFluff;transformed+=(normal*uFluff*uShell+vec3(0.,-.4,0.)*uFluff*uShell*uShell)*aFluff;' : ''}
 ${o.wind ? `vec3 wp=(modelMatrix*vec4(transformed,1.)).xyz;
 #ifdef USE_INSTANCING
 wp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
@@ -304,11 +304,11 @@ export function makeKit() {
       if (kind !== 'bare') {
         const [c, t] = color ? [].concat(color, color).slice(0, 2) : { pine: ['#2e5a3c', '#5f8f55'], blossom: ['#e58fae', '#ffdbe6'], birch: ['#a8b548', '#e6d873'] }[kind] ?? ['#4c7d35', '#a5c65a']
         if (kind !== 'pine') g.add(k.sculpt(tips.map(([x, y, z, R]) => ({ at: [x, y, z], r: R * .92, color: '#' + new Color(c).multiplyScalar(.75).getHexString() })), { mat: 'leaf', blend: h * .05, detail: .6 }))
-        g.add(k.leaves(tips, { size: h * (kind === 'pine' ? .034 : .042), color: c, tip: t, seed, n: kind === 'pine' ? 9 : 190 }))
+        g.add(k.leaves(tips, { size: h * (kind === 'pine' ? .034 : .055), color: c, tip: t, seed, n: kind === 'pine' ? 9 : 300 }))
       }
       return g
     },
-    bush: ({ size = .6, color = '#55833a', tip = '#a3c25e', seed = 1 } = {}) => { const r = rng(seed), p = [...Array(6)].map(() => [(r() - .5) * size * 1.2, size * mix(.25, .6, r()), (r() - .5) * size * 1.2, size * mix(.3, .45, r())]); return k.group_(k.sculpt(p.map(([x, y, z, R]) => ({ at: [x, y, z], r: R * .9, color: '#' + new Color(color).multiplyScalar(.7).getHexString() })), { mat: 'leaf', blend: .1, detail: .5 }), k.leaves(p, { size: size * .17, color, tip, seed, n: 110 })) },
+    bush: ({ size = .6, color = '#55833a', tip = '#a3c25e', seed = 1 } = {}) => { const r = rng(seed), p = [...Array(6)].map(() => [(r() - .5) * size * 1.2, size * mix(.25, .6, r()), (r() - .5) * size * 1.2, size * mix(.3, .45, r())]); return k.group_(k.sculpt(p.map(([x, y, z, R]) => ({ at: [x, y, z], r: R * .86, color: '#' + new Color(color).multiplyScalar(.85).getHexString() })), { mat: 'leaf', blend: .1, detail: .5 }), k.leaves(p, { size: size * .2, color, tip, seed, n: 200 })) },
     rock({ size = .5, color = '#8d8a86', seed = 1, flat = .7 } = {}) {
       const g = new THREE.IcosahedronGeometry(1, 12), p = g.attributes.position, v = new V3(), r = rng(seed), cuts = [...Array(9)].map(() => [new V3(r() - .5, r() - .5, r() - .5).normalize(), mix(.62, .92, r())])
       for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); for (const [n, d] of cuts) { const e = v.dot(n) - d; if (e > 0) v.addScaledVector(n, -e * .9) } v.multiplyScalar(size * (1 + .07 * (fbm(v.x * 3 + seed, v.y * 3 + v.z * 2) - .5))); p.setXYZ(i, v.x, v.y * flat, v.z) }

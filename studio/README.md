@@ -61,7 +61,7 @@ With a Claude key, **Animated** and **Cut-out** need no picture or video service
 After each program Claude sees rendered pictures of its work plus measured faults (a hidden face, two people inside each
 other, a blocked view), and corrects it: up to two rounds for characters and places, one for scenes. The better version is
 always the one kept. The kit adds what should never go wrong: feet that don't slide, blinking, breathing, lip movement from the
-recorded voices, focus and soft shadows. Characters and places are made once and reused, so they are identical in every scene.
+recorded voices, focus, soft shadows, and effects such as fire, smoke, splashes and sparkles. Characters and places are made once and reused, so they are identical in every scene.
 
 Drawing happens on your computer. The first time, the app downloads a browser for it (about 200 MB). A graphics card is used
 if the browser can. Without one, allow about 12 minutes per minute of film. Changing the camera's first move, weather or

@@ -25,7 +25,7 @@ HOME = "http://stage.invalid/"
 RULES = ("default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src blob: data:; "
          "connect-src 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'")
 FILES = {"": ("index.html", "text/html"), **{n: (n, "text/javascript") for n in (
-    "kit.js", "actor.js", "film.js", "three.module.js", "three.core.js")}}
+    "kit.js", "actor.js", "effects.js", "film.js", "three.module.js", "three.core.js")}}
 # Nothing gets out: no names resolve, everything else goes to a closed door, and calls between browsers may only use that door.
 CLOSED = ["--host-resolver-rules=MAP * ~NOTFOUND", "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=<-loopback>",
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--webrtc-ip-handling-policy=disable_non_proxied_udp",

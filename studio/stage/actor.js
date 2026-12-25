@@ -181,6 +181,8 @@ export class Actor {
   s(name, t) { const a = this.tr[name], f = clamp(t * RATE, 0, a.length - 1.001), i = Math.floor(f); return mix(a[i], a[i + 1], f - i) }
   moodAt(t) { const E = this.events.mood; let i = 0; while (i + 1 < E.length && E[i + 1][0] <= t) i++; const k = smooth(0, .45, t - E[i][0]), a = MOODS[E[Math.max(0, i - 1)][1]], b = MOODS[E[i][1]]; return b.map((v, j) => mix(a[j], v, k)) }
   level(t) { if (!this.talk) return 0; const f = t * this.talk.fps, i = Math.floor(f), a = this.talk.data; return mix(a[i] ?? 0, a[i + 1] ?? 0, f - i) }
+  /** Where the mouth is right now, once this moment has been posed. */
+  mouthAt(t) { this.root.updateMatrixWorld(true); return this.mouth ? this.bones.head.localToWorld(this.mouth.at.clone().sub(this.mouth.H)) : this.headAt(t) }
   headAt(t) { const y = (this.def.joints.head[1] + this.box.max.y * .06) * this.root.scale.x, z = this.def.joints.head[2] * this.root.scale.x, h = this.s('h', t); let low = 0; for (const a of this.events.act) if (ACTS[a.act].low) { low = Math.max(low, ACTS[a.act].low * env(a, t)) } let up = 0; for (const a of this.events.act) if (a.act === 'jump') { const u = clamp(((t - a.t) / a.for - .22) / .56); up += 4 * u * (1 - u) * (a.high ?? .8) * this.leg * this.root.scale.x } return new V3(this.s('x', t) + Math.sin(h) * z, this.s('y', t) + y * (1 - low) + up, this.s('z', t) + Math.cos(h) * z) }
 
   // ---------------------------------------------------------------- one moment

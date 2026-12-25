@@ -142,7 +142,7 @@ WHAT MAKES IT WORK
 every side, including behind the camera at +z.
 - A limited palette with one accent. Vary each copy's color, size and turn a little. Real places are worn, leaning and overgrown.
 - Something always moves: water, boats, birds, smoke, washing, leaves.
-- Real sizes: doors 2 m, tables .75 m, crates .5 m. Furniture stands on the floor. Nothing floats or cuts through something else.
+- Glow and lamps color everything near them, so keep them small. Real sizes: doors 2 m, tables .75 m, crates .5 m. Furniture stands on the floor. Nothing floats or cuts through something else.
 - Keep it light: at most 6 lamps, about 250 separate objects (use scatter), and no loops over 2000.
 
 EXAMPLE, a harbor. It shows the level and the conventions. Do not copy its design:
@@ -166,14 +166,22 @@ for small characters. Feet, terrain and turning are handled.
 - do(t, action, {for: seconds, hand:'L'|'R', at: target}): {acts}. sit, kneel, lie, sleep, fall and swim last until `for` ends. sit takes \
 {on: seat height}. point and reach take at. jump takes high.
 - hold(t, object, {by:'R'|'L'|'mouth', until, upright, raise:0 to 1, offset}): carries a prop, which hangs from its own origin. Origin at the grip.
-- pose(t, {armL:[x,y,z], head:[x,y,z]}, {for}): extra bone angles in degrees, when no action fits. Bones: {bones}.
+- pose(t, {armL:[x,y,z], head:[x,y,z]}, {for}): extra bone angles in degrees, when no action fits. Bones: {bones}. \
+x tips forward or lifts, y turns to their left, z leans.
 Mouths follow the recorded voices. Breathing, blinking and small movements are automatic.
 
 PROPS: build them with the kit (k.box, k.lathe, k.sculpt, k.lantern, k.ball, k.cylinder...). s.put(object, x, y, z, turn), s.move(object, [[t,x,y,z,turn,scale],...]), \
 s.show(object, t0, t1), s.update(t=>{...}).
+Characters stand on the ground, on decks and on k.ground, not on props.
+
+EFFECTS: s.effect(t, kind, {from, to, for: seconds, size, amount, color}). kinds: fire, smoke, steam, sparks, magic, splash, dust, confetti, hearts. from is a \
+name (their mouth), [x,y,z] or an object. With to, it streams there: a dragon's breath, water from a hose, a spell. size 1 suits a small creature or a candle, \
+3 a bonfire. Never build these from balls. s.light([x,y,z] or object, [[t,power],...], {color,reach}) is a lamp that comes on, fades or dims: power 0 to 8. \
+s.glow(object, [[t,strength],...]) makes an object of yours light up.
 
 CAMERA: s.shot(t, {on:['Name'], size, angle, height, move, lens, offset}). A new shot is a cut.
-- size: 'extreme' (eyes), 'close', 'medium', 'full' (whole body), 'wide', 'vast'. on takes names, objects or [x,y,z] points. The kit frames them, keeps \
+- size: 'extreme' (eyes), 'close', 'medium', 'full' (whole body), 'wide', 'vast'. \
+'medium' shows one person from the waist up, or two people whole. on takes names, objects or [x,y,z] points. The kit frames them, keeps \
 faces visible, avoids walls and focuses the lens.
 - angle: degrees round the subject. 0 is in front of their face, 90 at their left side, 180 behind. With two people it is measured from the side both can be seen \
 from. height: 'low','eye','high','top'. move: 'push_in','pull_out','pan_left','pan_right','orbit','rise','sink','still'. amount: .3 to 2.
@@ -391,10 +399,10 @@ def portrait(p: Project, c: Character, dest: Path, spend, cancelled, note: str =
     code = craft("character", content, show, 2, spend, _price("portrait"), f"{c.name}'s model", cancelled)
     if cancelled():
         return
-    files, _ = _stills(p, {"mode": "character", "cast": {c.name: {"code": code}}, "only": 1}, (1024, 1024), cancelled)
+    files, tall = _stills(p, {"mode": "character", "cast": {c.name: {"code": code}}, "only": 1}, (1024, 1024), cancelled, check=True)
     if files:
         dest.write_bytes(files[0])
-        _save(dest.with_suffix(".json"), {"code": code})
+        _save(dest.with_suffix(".json"), {"code": code, "tall": float(tall[0])})
 
 
 # ---------------------------------------------------------------- places
@@ -470,7 +478,7 @@ def scene(p: Project, s: Scene, dest: Path, spend, cancelled, note: str = "") ->
     content = [_text("The set, from the front (camera at +z), right (+x), left (-x) and above:")] + [claude.picture_block(x) for x in files]
     content.append(_text(f"The set's code, for exact positions:\n{_load(where)['code']}"))
     for name, file in cast.items():
-        content += [_text(f"{name}:"), claude.picture_block((p.dir / file).with_suffix(".jpg"))]
+        content += [_text(f"{name}, {_load(p.dir / file)['tall']:.2f} m tall:"), claude.picture_block((p.dir / file).with_suffix(".jpg"))]
     said = _said(p, s)
     content.append(_text("\n".join((
         f"Cast in this scene: {', '.join(cast) or 'nobody. Tell it with the place and props'}.",

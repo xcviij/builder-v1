@@ -1,5 +1,6 @@
 // The stage: light, sky, lenses and shots. Loads the code Claude wrote and renders any moment of it.
 import * as THREE from './three.module.js'
+import { depth, effect, EFFECTS, overlay } from './effects.js'
 import { makeKit, look, LOOKS, time, setRim, setKey, clamp, mix, smooth, rng, noise } from './kit.js'
 import { Actor, character, moods, ACTS } from './actor.js'
 
@@ -25,6 +26,7 @@ export class Film {
   }
   passes() {
     const px = new THREE.Vector2(1 / this.w, 1 / this.h), Z = 'uniform sampler2D tD;uniform float uN,uF;float Z(vec2 u){float d=texture2D(tD,u).x;return uN*uF/(uF-d*(uF-uN));}'
+    depth.tD.value = this.main.depthTexture; depth.uRes.value.set(this.w, this.h)
     const zu = { tD: { value: this.main.depthTexture }, uN: { value: .08 }, uF: { value: 400 } }
     this.pAO = pass(`${Z}uniform vec2 px;uniform float uH;void main(){float z=Z(vUv);if(z>120.){gl_FragColor=vec4(1.);return;}float zx=Z(vUv+vec2(px.x,0.))-z,zx2=z-Z(vUv-vec2(px.x,0.)),zy=Z(vUv+vec2(0.,px.y))-z,zy2=z-Z(vUv-vec2(0.,px.y));zx=abs(zx)<abs(zx2)?zx:zx2;zy=abs(zy)<abs(zy2)?zy:zy2;
 float R=.32+.012*z,s=R/(z*uH);float a0=fract(52.98*fract(dot(floor(gl_FragCoord.xy),vec2(.0671,.00584))))*6.283,o=0.;
@@ -63,7 +65,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
   /** spec: {style, world, cast: {name: code}, scene, duration, lines, talk, move, air, seed, mode} */
   load(spec) {
     Object.keys(look).forEach(k => delete look[k]); Object.assign(look, LOOKS[spec.style] ?? LOOKS.animated)
-    this.spec = spec; this.scene = new THREE.Scene(); this.actors = {}; this.held = new Map(); this.shots = []; this.updates = []; this.T = spec.duration; this.move = spec.move
+    this.spec = spec; this.scene = new THREE.Scene(); this.actors = {}; this.held = new Map(); this.effects = []; this.shots = []; this.updates = []; this.T = spec.duration; this.move = spec.move
     const kit = this.kit = makeKit()
     if (spec.world) run(spec.world, 'build', 'the place')(kit); else studio(kit)
     this.scene.add(kit.group); this.light(kit)
@@ -89,6 +91,14 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
       put(o, x, y, z, turn = 0) { o.position.set(x, y, z); o.rotation.y = turn * rad; S.scene.add(o); return o },
       move(o, keys) { if (!Array.isArray(keys?.[0])) throw Error('s.move needs keys like [[t, x, y, z, turn, scale], ...]'); if (!o.parent) S.scene.add(o); const size = o.scale.clone(); S.updates.push(t => { const h = S.held.get(o); if (h && t >= h.t0 && t < h.t1) return; let i = 0; while (i + 1 < keys.length && keys[i + 1][0] <= t) i++; const a = keys[i], b = keys[Math.min(i + 1, keys.length - 1)], k = smooth(a[0], b[0], t), g = (j, d) => mix(a[j] ?? d, b[j] ?? d, a === b ? 0 : k); o.position.set(g(1, 0), g(2, 0), g(3, 0)); o.rotation.y = g(4, 0) * rad; o.scale.copy(size).multiplyScalar(Math.max(1e-4, g(5, 1))) }); return o },
       show(o, t0, t1 = 1e9) { if (!o.parent) S.scene.add(o); S.updates.push(t => { o.visible = t >= t0 && t < t1 }); return o },
+      effect(t, kind, o = {}) {
+        if (!Number.isFinite(t)) throw Error('s.effect: the first value must be a time in seconds'); if (!EFFECTS.includes(kind)) throw Error(`s.effect: there is no "${kind}". Use ${EFFECTS.join(', ')}`)
+        const spot = x => { if (typeof x === 'string' && !S.actors[x]) throw Error(`s.effect: nobody called "${x}"`); if (typeof x === 'string') return () => S.actors[x].mouthAt(S.now); if (Array.isArray(x)) return () => new V3(...x); if (x?.isObject3D) return () => x.getWorldPosition(new V3()); throw Error('s.effect needs from: a name, [x,y,z] or an object') }
+        const e = effect(kind, t, { ...o, from: spot(o.from), to: o.to == null ? null : spot(o.to), last: o.for ?? .8, seed: S.effects.length + 1, toon: !!look.toon }); S.effects.push(e); S.scene.add(e.object)
+      },
+      /** A light, or the glow of an object, that changes: keys are [[time, strength], ...]. */
+      light(at, keys, { color = '#ffc271', reach = 7 } = {}) { const l = new THREE.PointLight(color, 0, reach, 1.8); if (at.isObject3D) at.add(l); else l.position.set(...at); if (!at.isObject3D) S.scene.add(l); S.kit.lamps.push(l); S.updates.push(t => { l.intensity = along(keys, t) * (.94 + .06 * noise(t * 7, 5)) }); return l },
+      glow(o, keys) { const all = []; o.traverse(x => { if (x.material) { x.material = x.material.clone(); all.push([x.material, x.material.emissiveIntensity ?? 0, x.material.emissive?.getHex()]) } }); const own = all.some(a => a[1] && a[2]); if (!own) for (const [m] of all) m.emissive?.copy(m.color); S.updates.push(t => { const v = along(keys, t); for (const [m, e, c] of all) if (m.emissive) m.emissiveIntensity = own ? (e && c ? e * v : 0) : v }); return o },
       update(f) { S.updates.push(f) }, add(o) { S.scene.add(o); return o },
     }
   }
@@ -136,6 +146,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     const who = s.on.map(n => typeof n === 'string' ? this.actors[n] : n).filter(Boolean), actors = who.filter(a => a instanceof Actor), m = mix(s.t, s.end, .4); s.actors = actors
     const tall = Math.max(.15, ...actors.map(a => a.tall), ...who.filter(a => Array.isArray(a)).map(() => 1)), big = Math.max(tall, ...actors.map(a => a.long * .75))
     s.wide = { extreme: .42, close: .85, medium: 1.35, full: 1.75, wide: 3.6, vast: 9 }[s.size] ?? 1.35; s.H = (s.size === 'extreme' || s.size === 'close' ? mix(tall, big, .35) : big) * s.wide
+    s.waist = s.size === 'medium' && who.length === 1 && actors[0] && actors[0].kind !== 'quadruped'; if (s.waist) s.H = big * .92
     s.lens = s.lens ?? { extreme: 24, close: 26, medium: 30, full: 33, wide: 40, vast: 48 }[s.size] ?? 32
     let base = 0
     if (actors.length > 1) { const a = this.point(actors[0], m), b = this.point(actors.at(-1), m), d = b.clone().sub(a); base = Math.atan2(-d.z, d.x); const f = actors[0].s('h', m) + actors.at(-1).s('h', m), mean = Math.atan2(Math.sin(actors[0].s('h', m)) + Math.sin(actors.at(-1).s('h', m)), Math.cos(actors[0].s('h', m)) + Math.cos(actors.at(-1).s('h', m))); if (Math.cos(base - mean) < -.2) base += Math.PI }
@@ -161,9 +172,13 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     if (lo.x > 1e8) { lo.set(0, 1, 0); hi.copy(lo) } c.addVectors(lo, hi).multiplyScalar(.5)
     const right = new V3(Math.cos(s.yaw), 0, -Math.sin(s.yaw)), spread = Math.abs(hi.clone().sub(lo).dot(right)) + (actors.length > 1 ? Math.max(...actors.map(a => Math.min(a.long, a.tall * 1.4))) * (tight ? .5 : .95) : 0)
     let H = Math.max(H0, spread / asp * 1.12, (hi.y - lo.y) * 1.3 + H0 * .3); const mv = s.moves, k = s.amount ?? 1
+    if (!tight && !s.waist && actors.length) { // nobody loses the top of their head
+      const top = Math.max(...actors.map(a => { let y = 0; for (let i = -4; i <= 4; i++) y += a.headAt(clamp(T + i * .09, 0, this.T)).y / 9; return y + a.tall * .22 })), room = .41 * (mv === 'push_in' ? 1 - .17 * k : 1)
+      H = Math.max(H, (top - Math.min(...actors.map(a => a.s('y', T)))) * 1.15); c.y = Math.max(c.y, top - H * room)
+    }
     let d = H / 2 / Math.tan(s.lens * rad / 2) * s.near, yaw = s.yaw, lift = { low: -.2, eye: .06, high: .55, top: 1.5 }[s.height ?? 'eye'] ?? .06, side = 0, tilt = 0
     if (mv === 'push_in') d *= mix(1.07, 1 - .17 * k, u); if (mv === 'pull_out') d *= mix(.88, 1 + .16 * k, u); if (mv === 'pan_left') side = mix(.14, -.14, u) * k; if (mv === 'pan_right') side = mix(-.14, .14, u) * k; if (mv === 'orbit') yaw += mix(-11, 11, u) * rad * k; if (mv === 'rise') lift += mix(-.16, .22, u) * k; if (mv === 'sink') lift += mix(.24, -.1, u) * k; if (mv === 'still') d *= mix(1.012, .988, u)
-    if (tight) c.y -= H * .06; else c.y -= H * .035 // leaves air above, and room for captions below
+    if (tight) c.y -= H * .06; else if (s.waist) c.y += actors[0].tall * .15; else c.y -= H * .035 // leaves air above, and room for captions below
     const f = new V3(Math.sin(yaw) * Math.cos(Math.atan(lift)), Math.sin(Math.atan(lift)), Math.cos(yaw) * Math.cos(Math.atan(lift))), pos = c.clone().addScaledVector(f, d).addScaledVector(right, side * H); pos.y = Math.max(pos.y, this.floor(pos) + Math.min(.25, H * .15))
     const off = (s.offset ?? 0) * H * asp * .5; const at = c.clone().addScaledVector(right, side * H + off); pos.addScaledVector(right, off)
     at.x += shake[0] * H * .4; at.y += shake[1] * H * .4
@@ -182,9 +197,11 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     const R = clamp(c.H * 1.6, 2.2, 46); this.sun.target.position.copy(c.at); this.sun.position.copy(c.at).addScaledVector(this.sunDir, 60); const sc = this.sun.shadow.camera; if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.near = 1; sc.far = 140; sc.updateProjectionMatrix() } this.sun.shadow.normalBias = R * .0022; this.sun.updateMatrixWorld(); this.sun.target.updateMatrixWorld()
     this.back.target.position.copy(c.at); this.back.position.copy(c.at).add(c.at.clone().sub(c.pos).normalize().multiplyScalar(6).add(new V3(0, 5, 0))); this.back.target.updateMatrixWorld(); this.front.target.position.copy(c.at); this.front.position.copy(c.pos).add(new V3(0, c.H * .8, 0)).addScaledVector(new V3().crossVectors(new V3(0, 1, 0), c.pos.clone().sub(c.at)).normalize(), c.H * .7); this.front.target.updateMatrixWorld(); this.dome.position.copy(c.pos)
     if (this.air) this.air.userData.step(t, c)
+    this.now = t; for (const e of this.effects) e.step(t, k)
     r.setRenderTarget(this.main); r.clear(); r.render(this.scene, k)
     this.pAO.uniforms.uH.value = 2 * Math.tan(c.fov * rad / 2); this.draw(this.pAO, this.ao)
     const q = this.h / 1080, L = this.pLens.uniforms; this.pLit.uniforms.uAO.value = look.ao ?? .8; this.draw(this.pLit, this.lit); L.uInk.value = look.outline ? Math.min(1, look.outline * 1.4) : 0; L.uOut.value = Math.max(.75, (look.outline ?? 1) * 1.6 * q); L.uInkC.value.set(look.ink ?? '#000'); L.uFocus.value = c.focus; L.uBlur.value = view?.sharp ? 0 : (look.dof ?? 1) * (c.big ? 5 : 22) * q * Math.min(this.w, this.h) / this.h; this.draw(this.pLens, this.lens)
+    if (this.air || this.effects.length) { r.autoClear = r.shadowMap.autoUpdate = false; k.layers.set(1); r.setRenderTarget(this.lens); r.render(this.scene, k); k.layers.set(0); r.autoClear = r.shadowMap.autoUpdate = true }
     this.pBright.uniforms.t.value = this.lens.texture; this.draw(this.pBright, this.b1); const B = (a, b, x, y) => { this.pBlur.uniforms.t.value = a.texture; this.pBlur.uniforms.d.value.set(x, y); this.draw(this.pBlur, b) }; B(this.b1, this.b2, 1.4 / this.b1.width, 0); B(this.b2, this.b1, 0, 1.4 / this.b1.height); B(this.b1, this.b4, 1.6 / this.b3.width, 0); B(this.b4, this.b3, 0, 1.6 / this.b3.height)
     const G = this.pGrade.uniforms; G.uE.value = this.expose; G.uBloom.value = look.bloom ?? .3; G.uSat.value = look.sat ?? 1; G.uCon.value = look.contrast ?? 1; G.uVig.value = look.vignette ?? .12; G.uMono.value = look.mono ?? 0; this.draw(this.pGrade, this.done)
     const S = this.pStyle.uniforms; S.uPaint.value = (look.paint ?? 0) * Math.max(.7, q); S.uPaper.value = look.paper ?? 0; S.uHalf.value = look.halftone ?? 0; S.uPixel.value = look.pixel ?? 0; S.uGrain.value = look.grain ?? 0; S.uT.value = look.grain ? (t * 30 % 97) : 0; this.draw(this.pStyle, null)
@@ -193,10 +210,15 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
 
   /** Facts measured from the scene, so problems are found even when a still does not show them. */
   check() {
+    if (this.spec.mode === 'character') return this.list.map(a => a.tall.toFixed(2))
     const out = [], n = 24, frus = new THREE.Frustum(), seen = {}, k = this.cam
     for (let i = 0; i < n; i++) {
       const t = (i + .5) / n * this.T; this.act(t); const c = this.camAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld(); frus.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse))
-      for (const a of this.list) { const h = a.headAt(t), ok = frus.containsPoint(h); (seen[a.name] ??= []).push(ok); for (const b of this.list) if (a.name < b.name) { const d = Math.hypot(a.s('x', t) - b.s('x', t), a.s('z', t) - b.s('z', t)); if (d < (a.tall + b.tall) * .11) out.push(`${a.name} and ${b.name} stand inside each other at ${t.toFixed(1)}s`) } const v = a.s('w', t); if (v > a.leg * a.root.scale.x * 9) out.push(`${a.name} moves impossibly fast (${v.toFixed(1)} m/s) at ${t.toFixed(1)}s`) }
+      for (const a of this.list) { const h = a.headAt(t), ok = frus.containsPoint(h); (seen[a.name] ??= []).push(ok); for (const b of this.list) if (a.name < b.name) { const d = Math.hypot(a.s('x', t) - b.s('x', t), a.s('z', t) - b.s('z', t)); if (d < (a.tall + b.tall) * .11) out.push(`${a.name} and ${b.name} stand inside each other at ${t.toFixed(1)}s`) } const v = a.s('w', t); if (v > a.leg * a.root.scale.x * 12) out.push(`${a.name} moves impossibly fast (${v.toFixed(1)} m/s) at ${t.toFixed(1)}s`) }
+    }
+    for (const s of this.shots) { // is the head of everyone the shot is about whole?
+      const t = mix(s.t, s.end, .6); this.act(t); const c = this.camAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld()
+      if (s.size !== 'extreme') for (const a of s.actors ?? []) { const h = a.headAt(t), p = h.clone().project(k), up = h.clone().setY(h.y + a.tall * .12).project(k), side = Math.abs(up.y - p.y) * this.h / this.w; if (p.z < 1 && (up.y > 1.03 || p.y < -1 || Math.abs(p.x) + side > 1.06)) out.push(`${a.name}'s head is cut off by the edge of the picture in the shot at ${s.t.toFixed(1)}s`) }
     }
     for (const [name, v] of Object.entries(seen)) { const share = v.filter(Boolean).length / n; if (share < .2) out.push(`${name} is almost never in view`) }
     if (this.lines.some(l => this.actors[l.who])) for (const l of this.lines) { const a = this.actors[l.who]; if (!a) continue; let ok = 0; for (const u of [.2, .5, .8]) { const t = mix(l.start, l.end, u); this.act(t); const c = this.camAt(t), h = a.headAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld(); frus.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse)); const f = a.s('h', t); if (frus.containsPoint(h) && (c.pos.x - h.x) * Math.sin(f) + (c.pos.z - h.z) * Math.cos(f) > -.2 * h.distanceTo(c.pos)) ok++ } if (!ok) out.push(`${l.who}'s face is never seen while saying the line at ${l.start.toFixed(1)}s`) }
@@ -212,11 +234,12 @@ function run(code, name, what) {
   if (!f) throw Error(`${what}: there is no function called ${name}`)
   return (...a) => { try { return f(...a) } catch (e) { const at = /<anonymous>:(\d+)/.exec(e.stack ?? ''); throw Error(`${what}: ${e.message}${at ? ` (line ${at[1] - 2})` : ''}`) } }
 }
+function along(keys, t) { if (!Array.isArray(keys?.[0])) throw Error('keys look like [[time, strength], ...]'); let i = 0; while (i + 1 < keys.length && keys[i + 1][0] <= t) i++; const a = keys[i], b = keys[Math.min(i + 1, keys.length - 1)]; return a === b || t <= a[0] ? a[1] : mix(a[1], b[1], smooth(a[0], b[0], t)) }
 function studio(k) { k.sky({ time: 'day', top: '#dfe3e8', horizon: '#f3f1ec', ground: '#cfc9c0', clouds: 0, fog: 0, side: 32, power: 2.6 }); k.terrain({ size: 40, color: '#d9d4cb', kind: 'plaster', detail: 4 }) }
 function soft() { const d = new Uint8Array(32 * 32 * 4); for (let i = 0; i < 1024; i++) { const r = Math.hypot(i % 32 - 15.5, (i >> 5) - 15.5) / 15.5; d.set([255, 255, 255, 255 * smooth(1, .15, r)], i * 4) } const t = new THREE.DataTexture(d, 32, 32); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t }
 function air(kind, asp) {
   const D = { snow: [500, '#ffffff', .035, -1, .35, 1], rain: [700, '#c9dcf2', .02, -11, -.8, .5], dust: [130, '#ffe9c0', .013, .05, .1, .7], embers: [120, '#ff9a3c', .02, .7, .3, 3], fireflies: [60, '#dcff7a', .04, .04, .15, 2] }[kind]; if (!D) return null
-  const [n, color, size, fall, drift, bright] = D, r = rng(9), rainy = kind === 'rain', g = rainy ? new THREE.PlaneGeometry(.006, .42) : new THREE.PlaneGeometry(size * 2, size * 2), im = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ color: new Color(color).multiplyScalar(bright), transparent: true, opacity: rainy ? .35 : kind === 'snow' ? .95 : .6, depthWrite: false, fog: false, map: rainy ? null : soft() }), n), P = [...Array(n)].map(() => [r(), r(), r(), r()]), M = new THREE.Matrix4(); im.frustumCulled = false
+  const [n, color, size, fall, drift, bright] = D, r = rng(9), rainy = kind === 'rain', g = rainy ? new THREE.PlaneGeometry(.006, .42) : new THREE.PlaneGeometry(size * 2, size * 2), im = new THREE.InstancedMesh(g, overlay(new THREE.MeshBasicMaterial({ color: new Color(color).multiplyScalar(bright), transparent: true, opacity: rainy ? .35 : kind === 'snow' ? .95 : .6, depthWrite: false, fog: false, map: rainy ? null : soft() })), n), P = [...Array(n)].map(() => [r(), r(), r(), r()]), M = new THREE.Matrix4(); im.frustumCulled = false; im.layers.set(1)
   im.userData.step = (t, c) => { const s = clamp(c.H * 1.1, 2.5, 14), q = new THREE.Quaternion(), f = c.at.clone().sub(c.pos).setY(0).normalize(); q.setFromUnitVectors(new V3(0, 0, 1), f.clone().negate()); const w = (x, a) => ((x % a) + a) % a - a / 2, o = c.pos.clone().addScaledVector(f, s * .75)
     P.forEach(([a, b, d, e], i) => { const x = w(a * s * 2 + drift * t + Math.sin(t * .9 + e * 20) * .18 - o.x, s * 2), y = w(b * s * 1.6 + fall * t * (.7 + e * .6) + (rainy ? 0 : Math.sin(t * .7 + e * 30) * .08) - o.y, s * 1.6), z = w(d * s * 1.5 + drift * .4 * t - o.z, s * 1.5), tw = kind === 'fireflies' || kind === 'embers' ? .35 + .65 * Math.max(0, Math.sin(t * 2.3 + e * 40)) : 1, k = (.6 + e * .8) * tw * Math.min(1, s / 5); M.compose(new V3(o.x + x, o.y + y, o.z + z), q, new V3(k, rainy ? 1 : k, k)); im.setMatrixAt(i, M) }); im.instanceMatrix.needsUpdate = true }
   return im

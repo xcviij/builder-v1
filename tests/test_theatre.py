@@ -150,6 +150,17 @@ def test_the_kit_measures_faults_and_reports_errors_by_line():
         stills(mode="place", world="function build(k) {\n\n nope() }")
 
 
+def test_effects_show_and_wrong_names_are_explained():
+    scene = "function direct(k, s) { s.actors.Ada.place(0, 0, 90); FX s.shot(0, { from: [.5, 1, 4], to: [.5, 1, 4], at: [.5, .9, 0] }) }"
+    spec = dict(world=SET, cast={"Ada": {"code": HERO.replace("COLOR", "#c33")}}, duration=2, lines=[], talk={}, air="none", seed=1, times=[.8])
+    plain = stills(**spec, scene=scene.replace("FX", ""))[0][0].astype(int)
+    fire = stills(**spec, scene=scene.replace("FX", "s.effect(.1, 'fire', { from: 'Ada', to: [1.4, 1, 0], for: 1.5 });"))[0][0].astype(int)
+    changed = np.argwhere(np.abs(fire - plain).max(2) > 60)
+    assert len(changed) > 40 and (fire - plain)[..., 2].max() > 60  # something bright and red appeared
+    with pytest.raises(SceneError, match="there is no \"lava\".*fire"):
+        stills(**spec, scene=scene.replace("FX", "s.effect(.1, 'lava', { from: 'Ada' });"))
+
+
 def test_the_same_moment_always_looks_the_same():
     spec = dict(world=SET, cast={"Ada": {"code": HERO.replace("COLOR", "#c33")}}, scene=ACT, duration=2, lines=[], talk={}, air="snow", seed=1)
     a, b = stills(**spec, times=[1.2])[0][0], stills(**spec, times=[.2, 1.2])[0][1]
