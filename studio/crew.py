@@ -30,7 +30,7 @@ MAKER = {"character": "designer", "place": "builder", "scene": "director", "musi
 
 # How thorough the crew is. The catalog knows what each level costs.
 CARE = {
-    "quick": {"label": "Quick", "blurb": "One draft, one inspection, one repair",
+    "quick": {"label": "Quick", "blurb": "One draft, one inspection, one repair, and a second one if the first made something else worse",
               "drafts": {}, "rounds": 1, "judges": 1, "fork": False, "rebuild": False},
     "careful": {"label": "Careful", "blurb": "Two character designs to choose from, repairs until the inspectors are happy, a new approach if stuck",
                 "drafts": {"character": 2}, "rounds": 3, "judges": 2, "fork": True, "rebuild": False},
@@ -117,8 +117,11 @@ def _faults_schema(who: str) -> dict:
 
 
 SCHEMAS = {who: _faults_schema(who) for who in FAULTS}
-VERIFY = {"type": "object", "additionalProperties": False, "required": ["fixed", "broken"], "properties": {
-    "fixed": {"type": "array", "items": {"type": "boolean"}}, "broken": {"type": "array", "items": {"type": "string"}}}}
+VERIFY = {"type": "object", "additionalProperties": False, "required": ["problems", "broken"], "properties": {
+    "problems": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["number", "now", "gone"], "properties": {
+        "number": {"type": "integer"}, "now": {"type": "string"}, "gone": {"type": "boolean"}}}},
+    "broken": {"type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["where", "seen", "change"], "properties": {
+        "where": {"type": "string"}, "seen": {"type": "string"}, "change": {"type": "string"}}}}}}
 PICK = {"type": "object", "additionalProperties": False, "required": ["reason", "better"], "properties": {
     "reason": {"type": "string"}, "better": {"type": "string", "enum": ["first", "second", "same"]}}}
 
@@ -199,7 +202,7 @@ class Issue:
     tries: int = 0
 
     def line(self) -> str:
-        return f"{self.where}: {self.seen} Suggested: {self.change}" + (" (An earlier repair of this did not work, so use another way.)" if self.tries else "")
+        return f"{self.where}: {self.seen}" + (f" Suggested: {self.change}" if self.change else "") + (" (An earlier repair of this did not work, so use another way.)" if self.tries else "")
 
 
 class Log:
@@ -390,19 +393,23 @@ class Work:
             votes = list(pool.map(one, [False, True][:self.care["judges"]]))
         return votes[0] if len(set(votes)) == 1 else "same"
 
-    def verify(self, old: Version, new: Version, targets: list[Issue]) -> tuple[list[bool], list[str]]:
-        system = ("You check repairs for an animation studio. You see a piece of work before and after a repair. For each numbered problem say whether it is truly gone in the after pictures: "
-                  "true only if you can see that it is. broken: anything from the protected list that got clearly worse, and any new serious fault. Empty if nothing.")
-        listed = "\n".join(f"{i + 1}. {x.where}: {x.seen}" for i, x in enumerate(targets))
+    def verify(self, old: Version, new: Version, known: list[Issue]) -> tuple[list[tuple[bool, str]], list[Issue]]:
+        """For each known problem: is it gone, and what is there now. Then what the repair itself made worse."""
+        who = known[0].who if known else "judge"
+        system = ("You check repairs for an animation studio. You see a piece of work before and after a repair. For each numbered problem first describe in one or two sentences what the after pictures "
+                  "show at that place (now), then say whether the problem is gone: true only if you can see that it is. "
+                  "broken: anything from the protected list that got clearly worse, and any new fault a viewer would notice, each with the change that would mend it. Empty if nothing.")
+        listed = "\n".join(f"{i + 1}. {x.where}: {x.seen}" for i, x in enumerate(known))
         content = [_text("Before:"), *old.shown.blocks(), _text("After:"), *new.shown.blocks(),
                    _text(f"The problems:\n{listed}\n\nProtected:\n" + "\n".join(f"- {g}" for g in self.good))]
 
-        def check(d: dict) -> tuple[list[bool], list[str]]:
-            fixed = [bool(x) for x in d["fixed"]][:len(targets)]
-            return fixed + [False] * (len(targets) - len(fixed)), [str(x) for x in d["broken"]][:5]
-        fixed, broken = self._ask(targets[0].who if targets else "judge", system, content, VERIFY, check, .12, "medium")
-        self.log.say("checks", f"{sum(fixed)} of {len(targets)} problems are gone." + (f" But: {'; '.join(broken)}" if broken else ""))
-        return fixed, broken
+        def check(d: dict) -> tuple[list[tuple[bool, str]], list[Issue]]:
+            told = {int(x["number"]): (bool(x["gone"]), str(x["now"]).strip()) for x in d["problems"]}
+            return ([told.get(i + 1, (False, "")) for i in range(len(known))],
+                    [Issue(who, "new", str(x["where"]).strip(), str(x["seen"]).strip(), 2, str(x["change"]).strip()) for x in d["broken"]][:5])
+        found, broken = self._ask(who, system, content, VERIFY, check, .12, "medium")
+        self.log.say("checks", f"{sum(gone for gone, _ in found)} of {len(known)} problems are gone." + "".join(f"\nNew: {x.where}: {x.seen}" for x in broken))
+        return found, broken
 
     # -- the loop
 
@@ -448,8 +455,9 @@ class Work:
         if not INSPECTORS[self.kind]:
             return best
         self.issues = self.inspect(best)
-        lost, forked, fresh = 0, False, False
-        for _ in range(self.care["rounds"]):
+        lost, forked, fresh, rounds, extra = 0, False, False, self.care["rounds"], True
+        while rounds > 0:
+            rounds -= 1
             targets = self.open()[:4]
             if not targets or self.cancelled():
                 break
@@ -479,20 +487,27 @@ class Work:
                 for x in targets:
                     x.tries += 1
                 continue
-            fixed, broken = self.verify(best, new, targets)
+            known = targets + [x for x in self.open(1) if x not in targets]
+            found, broken = self.verify(best, new, known)
             verdict = self.compare(best, new)
-            if broken or verdict == "old" or not any(fixed) or (verdict == "same" and len(new.shown.faults) > len(best.shown.faults)):
+            # The judge weighs gains against losses. Only without a clear winner does a new weakness count as a veto.
+            if verdict == "old" or not any(gone for gone, _ in found[:len(targets)]) or (verdict == "same" and (broken or len(new.shown.faults) > len(best.shown.faults))):
                 lost += 1
                 for x in targets:
                     x.tries += 1
                 self.log.say("lead", f"Version {new.n} is not better, so version {best.n} stays.", version=best.n)
                 continue
-            for x, ok in zip(targets, fixed):
-                if ok:
+            for i, (x, (gone, now)) in enumerate(zip(known, found)):
+                if gone:
                     x.state = "fixed"
-                    learn(self.kind, x)
+                    if i < len(targets):
+                        learn(self.kind, x)
                 else:
-                    x.tries += 1
+                    x.seen, x.tries = now or x.seen, x.tries + (i < len(targets))
+            self.issues += broken
+            if broken and extra and not rounds:
+                rounds, extra = 1, False
+                self.log.say("lead", "One more repair, for what the last one made worse.")
             best, lost = new, 0
             self.log.say("lead", f"Version {new.n} is now the best.", version=new.n)
             if self.care["rounds"] > 1:

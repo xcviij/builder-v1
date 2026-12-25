@@ -249,7 +249,7 @@ export class Actor {
       if (!quad) for (const o of this.events.hold) if (o.by === s && t > o.t0 - .3 && t < o.t1 + .2 && !c.arm[s]) c.arm[s] = { local: [k * .1, -1 + o.raise, .35 + o.raise * .55], w: smooth(o.t0 - .3, o.t0, t) * (1 - smooth(o.t1, o.t1 + .2, t)) }
       const a = c.arm[s]
       if (a) { const target = a.world ? a.world.clone() : new V3(...a.local).multiplyScalar(len).applyQuaternion(rq).add(sh); if (a.world) { const d = target.clone().sub(sh); if (a.stretch && d.length() > len * .96) { const e = mix(1, Math.min(a.stretch, d.length() / len / .96), a.w); for (const b of ['fore' + s, 'hand' + s]) B[b].position.multiplyScalar(e); len *= e; this.root.updateMatrixWorld(true) } if (d.length() > len * .97) target.copy(sh).addScaledVector(d.normalize(), len * .97) } if (a.shake) target.add(new V3(...a.shake).multiplyScalar(len).applyQuaternion(rq))
-        if (a.mouth && this.mouth) target.copy(B.head.localToWorld(this.mouth.at.clone().sub(this.mouth.H))).add(new V3(k * .012, -.012, a.mouth).multiplyScalar(S).applyQuaternion(rq))
+        if (a.mouth && this.mouth) target.copy(B.head.localToWorld(this.mouth.at.clone().sub(this.mouth.H))).add(new V3(k * .035, -.05, a.mouth).multiplyScalar(S).applyQuaternion(rq))
         const pole = (a.pole ? new V3(...a.pole) : new V3(k * .55, -.7, -.6)).applyQuaternion(rq), q0 = [B['arm' + s].quaternion.clone(), B['fore' + s].quaternion.clone()]
         set('arm' + s, 'fore' + s, 'hand' + s, target, pole, a.w); B['arm' + s].updateMatrixWorld(true)
         if (a.w > .05 && !quad) this.clear(s, S, () => { B['arm' + s].quaternion.copy(q0[0]); B['fore' + s].quaternion.copy(q0[1]); set('arm' + s, 'fore' + s, 'hand' + s, target, pole, a.w); B['arm' + s].updateMatrixWorld(true) }, target) }
@@ -321,7 +321,7 @@ export const ACTS = {
   hug: { time: 2.4, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .05, -.12, .8], w } }); c.rot('chest', 8 * w); c.rot('head', 6 * w, 0, 8 * w); c.blink = Math.max(c.blink, w) } },
   give: { time: 2, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .16, -.22, .82], w } }); c.rot('chest', 6 * w) } },
   blow: { time: 1.4, f: (c, w, u, a) => { // a whistle, a horn, a dandelion: breathe in, then blow with round cheeks
-    const T = a.for, go = smooth(.26 * T, .36 * T, u) * (1 - smooth(.8 * T, .95 * T, u)); grip(c, a.hand, [.9, .35, .55], w); if (!c.quad) c.arm[a.hand] = { local: [0, .1, .6], mouth: .05, w, pole: [a.hand === 'L' ? 1.2 : -1.2, -.45, -.1] }
+    const T = a.for, go = smooth(.26 * T, .36 * T, u) * (1 - smooth(.8 * T, .95 * T, u)); grip(c, a.hand, [.9, .35, .55], w); if (!c.quad) c.arm[a.hand] = { local: [0, .1, .6], mouth: .085, w, pole: [a.hand === 'L' ? 1.2 : -1.2, -.45, -.1] }
     c.rot('chest', (-9 * (1 - go) + 5 * go) * w); c.rot('head', (-5 * (1 - go) + 3 * go) * w); c.puff = go * w; c.blink = Math.max(c.blink, .32 * go * w) } },
   hips: { time: 3, f: (c, w) => both(c, (s, k) => { grip(c, s, [1.1, 1.2, .7], w); c.arm[s] = { local: [k * .16, -.58, .2], w, pole: [k * 1.4, .05, -.2] }; if (k > 0) { c.rot('chest', -5 * w); c.rot('head', -3 * w) } }) },
   cover: { time: 2, f: (c, w) => { both(c, (s, k) => { grip(c, s, [.05, .1, 0], w); c.arm[s] = { local: [-k * .16, .26, .42], w } }); c.rot('head', 14 * w) } },

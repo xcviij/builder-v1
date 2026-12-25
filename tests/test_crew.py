@@ -33,9 +33,9 @@ class Purse:
 class Team:
     """Answers for every role. Makers hand in the next program of the list. Inspectors find a fault until a program is good enough."""
 
-    def __init__(self, monkeypatch, makes, good=9, judge=None, broken=(), faults=None, purse=None):
+    def __init__(self, monkeypatch, makes, good=9, judge=None, broken=(), faults=None, purse=None, worse=()):
         self.makes, self.good, self.judge, self.broken, self.faults, self.calls = list(makes), good, judge, set(broken), faults or {}, []
-        self.purse = purse or Purse()
+        self.purse, self.worse = purse or Purse(), set(worse)
         monkeypatch.setattr(claude, "ask", self.ask)
 
     @staticmethod
@@ -53,7 +53,8 @@ class Team:
             fault = {"fault": "eyes_dull", "where": "front view", "seen": "The eyes are dull.", "severity": 3, "change": "add a highlight"}
             return check({"faults": [] if seen[0] >= self.good or role != "face inspector" else [fault], "good": ["the big tail"]})
         if "inspector" in role:  # checking a repair: before, after
-            return check({"fixed": [seen[1] > seen[0]], "broken": []})
+            worse = [{"where": "the paw", "seen": "The paw is gone.", "change": "bring it back"}] if seen[1] in self.worse else []
+            return check({"problems": [{"number": 2, "now": f"The nose is a {seen[1]} now.", "gone": False}, {"number": 1, "now": f"The eyes look like a {seen[1]} now.", "gone": seen[1] >= self.good or seen[1] - seen[0] > 2}], "broken": worse})
         if role == "judge":
             a, b = seen
             return check({"reason": "", "better": self.judge(a, b) if self.judge else "first" if a > b else "second" if b > a else "same"})
@@ -95,6 +96,28 @@ def test_a_worse_repair_is_thrown_away(monkeypatch):
     best, out = team.run()
     assert best == 5 and [x.fault for x in out.left] == ["eyes_dull"]
     assert "another way" in [t for r, t in team.calls if r == "repair artist"][1]  # the second try knows that the first failed
+
+
+def test_a_better_version_with_a_new_weakness_is_kept_and_repaired_once_more(monkeypatch):
+    team = Team(monkeypatch, [3, 7, 9], worse={7})
+    best, out = team.run("quick")  # normally one repair only
+    assert best == 9 and out.left == []
+    second = [t for r, t in team.calls if r == "repair artist"][1]
+    assert "function v7" in second and "The paw is gone. Suggested: bring it back" in second
+    team = Team(monkeypatch, [3, 7, 9], worse={7}, judge=lambda a, b: "same")  # no clear winner: then a new weakness is a veto
+    best, out = team.run("quick")
+    assert best == 3 and [x.seen for x in out.left] == ["The eyes are dull."]
+
+
+def test_what_is_left_describes_the_version_that_was_kept(monkeypatch):
+    team = Team(monkeypatch, [3, 6, 9], worse={6, 9})
+    best, out = team.run("quick")
+    assert best == 9 and [x.seen for x in out.left] == ["The paw is gone."]  # one extra round, never an endless chain
+    work = crew.Work("character", "Finn's model", "", BRIEF, team.show, team.purse, lambda: False, crew.Log(None, "", ""), "quick")
+    team.makes, team.worse, dull = [7], set(), crew.Issue("face", "eyes_dull", "front view", "The eyes are dull.", 3, "")
+    work.inspect = lambda v: [dull, crew.Issue("face", "nose_wrong", "side view", "The nose is square.", 2, "")]
+    work._improve(crew.Version("function v3(){}", team.show("v3")))
+    assert [x.seen for x in work.open()] == ["The nose is a 7 now."]
 
 
 def test_a_judge_who_likes_whatever_comes_first_decides_nothing(monkeypatch):

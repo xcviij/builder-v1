@@ -18,13 +18,17 @@ On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`, and `.ven
 Your browser opens at http://127.0.0.1:8321. The first film downloads a 120 MB voice model
 and a 27 MB depth model once.
 
+**Look at the example first.** *The Fox Who Kept Lost Things* is already in your list. It is a complete Animated film with
+every part open: characters, sets, scenes, music, sounds and the crew's notes. Turn the characters round, move the sliders,
+edit the code and redraw a scene. None of that needs a key or costs anything. If you delete it, it stays away.
+
 ## Quality modes
 
 | | Script | Pictures | Movement | Voice | 30 seconds | 3 minutes |
 |---|---|---|---|---|---|---|
 | **Free** | Pollinations | Pollinations | 3D camera moves | Kokoro, on your computer | $0 | $0 |
 | **Starter** | Pollinations | Muse Image 2, same characters | 3D camera moves | Kokoro | about $0.08 | about $0.35 |
-| **Animated** | Claude Opus 5.6 | Claude 3D, identical characters | Acted scenes in several shots | Kokoro | about $5 | about $15 |
+| **Animated** | Claude Opus 5.6 | Claude 3D, identical characters | Acted scenes in several shots | Kokoro | about $8 ($5 on Quick) | about $25 ($15 on Quick) |
 | **Cut-out** | Claude Opus 5.6 | Claude cut-outs, identical characters | Claude animation | Kokoro | about $1.20 | about $4.10 |
 | **Budget** | Pollinations | Muse Image 2, same characters | Mischief 2 AI video | Kokoro | about $0.68 | about $3.65 |
 | **Premium** | Claude Opus 5.6 | Nano Banana 2, same characters | Kling 3 Pro AI video | ElevenLabs | about $4.84 | about $25.66 |
@@ -56,16 +60,54 @@ With a Claude key, **Animated** and **Cut-out** need no picture or video service
 
 1. **Characters.** One sculpted model each, with a skeleton, fur or cloth, eyes that look around, and a mouth.
 2. **Places.** One full 3D set each, with its own light, that the camera can move through.
-3. **Scenes.** Claude directs: who walks, looks, feels and holds what, and several camera shots per scene.
+3. **Scenes.** Claude directs: who walks, looks, feels and holds what, several camera shots per scene, and when things make a sound.
+4. **Music.** Claude writes a score for the film, in notes, that your computer plays with sampled instruments.
 
-After each program Claude sees rendered pictures of its work plus measured faults (a hidden face, two people inside each
-other, a blocked view), and corrects it: up to two rounds for characters and places, one for scenes. The better version is
-always the one kept. The kit adds what should never go wrong: feet that don't slide, blinking, breathing, lip movement from the
-recorded voices, focus, soft shadows, and effects such as fire, smoke, splashes and sparkles. Characters and places are made once and reused, so they are identical in every scene.
+The kit adds what should never go wrong: feet that don't slide, blinking, breathing, lip movement from the recorded voices,
+hands that stay outside heads, focus, soft shadows, and effects such as fire, smoke, splashes and sparkles. Characters and
+places are made once and reused, so they are identical in every scene.
 
-Drawing happens on your computer. The first time, the app downloads a browser for it (about 200 MB). A graphics card is used
-if the browser can. Without one, allow about 12 minutes per minute of film. Changing the camera's first move, weather or
-narration only draws again, which is free. All eight styles work.
+### The crew corrects itself
+
+Every part goes through the same loop, each step in a fresh conversation that only sees what it should:
+
+| Who | Does what | Sees |
+|---|---|---|
+| **Maker** (character designer, set builder, director, composer) | Writes the program | The brief |
+| **Checks** (no AI) | Runs it and measures it: eyes too far apart, a hidden face, people inside each other, a blocked view, clashing notes | The result |
+| **Inspectors** (face, design, set, shots, music) | Go through a fixed list of faults and name where each one shows | Pictures and measurements, never the program |
+| **Repair artist** | Fixes the worst faults and protects what works | The program, the faults, the pictures |
+| **The same inspectors again** | Say which faults are gone and what is there now | Before and after |
+| **Judge** | Picks the better version, asked twice with the order swapped | Both versions, unnamed |
+
+A repair is only kept if the judge prefers it. If it made something else worse, that goes back on the list. When repairs stop
+helping, the crew tries a different approach. **Care** decides how far this goes: *Quick*, *Careful* or *Perfectionist*.
+Repairs that worked become advice for later films. The **Crew** tab shows every note, picture and verdict.
+
+### Design types
+
+Under **Look**, choose what everything is made of: feature film, natural, plush toys, needle felt, clay, vinyl toys, picture
+book, chibi or low poly. Each has its own proportions, eyes, materials and way of moving. Combine it with any of the eight styles,
+or describe your own under *style details*.
+
+### Change anything
+
+Every character, place, scene and the music has its own page with a live 3D view, so you can look at it by itself:
+
+- **Ask for a change** in your own words. The crew makes a new version and you keep the old one.
+- **Adjust it yourself**, free: sizes, colors, light, weather, feelings, camera, timing, and the level of each sound track.
+- **Edit the code**, free, with the error and line shown if something is wrong.
+- **Compare** versions side by side and go back to any of them. **Lock** a part so nothing touches it.
+- Scenes that a change affects are marked, with the time and price of updating them, and only those are drawn again.
+
+### Drawing it
+
+Drawing happens on your computer. The first time, the app downloads a browser for it (about 200 MB). There are two renderers:
+
+- **Quick**: about 12 minutes per minute of film without a graphics card.
+- **Film**: [Blender](https://www.blender.org) Cycles, for real light, shadows and fur. The app downloads it once (about 400 MB). It uses your
+  graphics card if Blender supports it. Without one it takes hours per minute of film, so try one scene in *Draft* first. The app shows its
+  estimate before you start, and stopping never loses finished pictures. You can also save any scene as a `.blend` file.
 
 **Cut-out** is the quick, cheap version: jointed paper puppets on painted layers, always with a flat cartoon look.
 
@@ -73,8 +115,9 @@ narration only draws again, which is free. All eight styles work.
 Claude looks at the picture and sets its water, cloth, clouds and lights moving.
 
 **What runs on your computer.** In Animated, the programs Claude writes do run on your computer, but only inside a separate
-headless browser page that has no network, no files and none of your keys, and that is ended if it hangs. The browser's own
-sandbox is used where your system allows it. Cut-outs contain no programs: the app removes anything that could load a file.
+headless browser page that has no network, no files and none of your keys, and that is ended if it hangs. The live 3D view uses the
+same kind of closed page. The browser's own sandbox is used where your system allows it. Blender never runs Claude's programs: it only gets the finished shapes and
+movements as numbers. Cut-outs contain no programs: the app removes anything that could load a file.
 
 If Linux says that system libraries are missing, run once: `sudo .venv/bin/python -m playwright install-deps chromium`.
 
@@ -114,8 +157,8 @@ Never use `tailscale funnel`: that would put the app on the public internet.
 - **Privacy.** Online engines receive your story text and pictures. Claude Opus 5.6 requires 30-day data retention.
   Keys and films stay in `studio_data/` (change it with `STUDIO_DATA`).
 - **This computer only.** The app has no login, so it only accepts connections from the machine it runs on, unless you start it with `--tailscale`.
-- **Rights.** Music is synthesised by the app. For pictures, video and voices, check each provider's terms
-  before commercial use.
+- **Rights.** The sounds are made by the app. The music is played with the MuseScore General instruments (MIT license), or with
+  built-in tones if that 40 MB download fails. For pictures, video and voices, check each provider's terms before commercial use.
 
 ## Development
 
@@ -126,5 +169,6 @@ python -m pytest -n 4     # no network, no spending
 ```
 
 `catalog.py` lists engines and prices, `writing.py` plans and writes the script, `engines.py` makes pictures, clips and voices, `theatre.py` briefs Claude as
-the 3D film crew and `render3d.py` draws its scenes with the kit in `stage/`, `drawing.py` and `puppet.py` do the same for cut-outs, `pipeline.py` runs the steps and enforces the limit,
+the 3D film crew, `crew.py` holds the loop of makers, inspectors, repairs and judges, and `render3d.py` draws the scenes with the kit in `stage/`. `blender.py` and `film3d.py` are the film renderer,
+`composer.py`, `sampler.py` and `foley.py` make music and sounds. `drawing.py` and `puppet.py` make cut-outs, `pipeline.py` runs the steps and enforces the limit,
 `film.py` cuts the result together. A new fal video model is one entry in `catalog.VIDEO`.

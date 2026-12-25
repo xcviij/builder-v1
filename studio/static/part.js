@@ -178,7 +178,7 @@ function compare(p, d, id, kind, base, done) {
   const box = $('#compare'), i = d.versions.findIndex(v => v.id === id), j = d.versions.findIndex(v => v.id === d.take), v = d.versions[i];
   const show = (x, n) => `<figure>${kind === 'score' ? `<img alt="" src="${media(p, x.file.replace(/\.\w+$/, '.jpg'))}"><audio controls preload="none" src="${media(p, x.file)}"></audio>` : `<img alt="Version ${n + 1}" src="${media(p, x.file)}">`}
     <figcaption><b>Version ${n + 1}</b>${x.id === d.take ? ' <span class="good">In use</span>' : ''}${x.issues.length ? `<ul class="small soft">${x.issues.slice(0, 4).map(t => `<li>${esc(cap(t))}</li>`).join('')}</ul>` : ''}</figcaption></figure>`;
-  box.innerHTML = `<div class="stack"><h2>${esc(d.name)}</h2><div class="compare ${id === d.take ? 'one' : ''}">${id === d.take ? '' : show(d.versions[j], j)}${show(v, i)}</div>
+  box.innerHTML = `<div class="stack"><h2 tabindex="-1" autofocus>${esc(d.name)}</h2><div class="compare ${id === d.take ? 'one' : ''}">${id === d.take ? '' : show(d.versions[j], j)}${show(v, i)}</div>
     <div class="actions">${id === d.take ? '' : `<button class="primary" data-use>Use version ${i + 1}</button>`}<button data-shut>Close</button></div></div>`;
   box.onclick = ev => {
     const b = ev.target.closest('button');

@@ -1,0 +1,164 @@
+"""Tests of the parts a film is made of: how characters move, houses and boats, the music, the sounds, the mix, and the film renderer."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+
+import cv2
+import numpy as np
+import pytest
+
+from studio import blender, catalog, composer, config, foley, render3d, sampler, store, theatre
+from studio.media import RATE, duration
+from studio.render3d import SceneError
+from tests.test_studio import OFFLINE, home  # noqa: F401
+from tests.test_theatre import HERO, SET, TUNE, stills
+
+browser = pytest.mark.skipif(not render3d.ready(), reason="needs: python -m playwright install chromium")
+PIP = HERO.replace("COLOR", "#c33")
+
+
+def ask_stage(program: str, at: float = 1.0, cast: str = PIP) -> object:
+    """Runs `program` inside a scene at one moment. What it returns comes back here, carried by an error message."""
+    direct = "function direct(k, s) { const P = s.actors.Pip; P.place(0, 0, 0); const V = k.THREE.Vector3\n%s }" % program.replace(
+        "TELL", f"s.update(t => {{ if (t < {at} - .01) return; P.apply(t); throw Error('[[' + JSON.stringify(tell(t)) + ']]') }})")
+    with pytest.raises(SceneError) as e:
+        stills(world=SET, cast={"Pip": {"code": cast, "height": 1.4}}, scene=direct, duration=4, times=[at - .03, at])
+    found = re.search(r"\[\[(.*)\]\]", str(e.value))
+    assert found, e.value
+    return json.loads(found[1])
+
+
+@browser
+@pytest.mark.parametrize("act", ["cheer", "wave", "think", "cover", "clap", "hug"])
+def test_hands_never_go_through_a_big_head(act):
+    big = PIP.replace("size: [.25,.25,.25]", "size: [.42,.34,.3]").replace("B('head', [0,1.15,0], [.25,.25,.25])", "B('head', [0,1.15,0], [.42,.34,.3])")
+    assert "[.42,.34,.3]" in big
+    inside = ask_stage(f"P.do(0, '{act}', {{ for: 3 }}); const tell = () => ['L', 'R'].map(q => {{ const c = P.bones.head.worldToLocal(P.tips[q].clone()).sub(new V(0, .15, 0)); return Math.hypot(c.x / .42, c.y / .34, c.z / .3) }}); TELL", 1.4, big)
+    assert min(inside) > .97
+
+
+@browser
+def test_a_reach_gets_to_the_shelf_and_a_thing_that_is_let_go_falls():
+    gap = ask_stage("P.do(0, 'reach', { hand: 'R', at: [-.3, 1.36, .28], for: 3 }); const tell = () => [P.tips.R.distanceTo(new V(-.3, 1.36, .28)), P.root.position.y]; TELL", 1.2)
+    assert gap[0] < .09 and gap[1] == 0
+    y = ask_stage("const cup = k.ball(.05, k.mat('#fff', 'plain')); P.hold(0, cup, { by: 'R', raise: .6, until: 1 }); const tell = () => cup.position.y; TELL", 3)
+    assert 0 < y < .08
+
+
+@browser
+def test_someone_looks_at_the_thing_in_their_hand_even_in_a_single_picture():
+    looks = "const cup = k.ball(.05, k.mat('#fff', 'plain')); P.hold(0, cup, { by: 'R', raise: .8 }).look(0, cup); const tell = () => P.bones.head.quaternion.y; TELL"
+    assert ask_stage(looks, 2) < -.05  # the right hand is on the negative side
+
+
+@browser
+def test_houses_and_boats_come_in_every_kind():
+    world = """function build(k) { k.sky({ time: 'day' }); k.terrain({ size: 60, height: () => 0, color: '#6a5', kind: 'earth' }); let x = -12
+      for (const o of [{ style: 'plaster', sign: 'fish' }, { style: 'timber', sign: 'bread', balcony: true }, { style: 'boards', sign: 'anchor', shutters: '#264' }, { sign: 'cup', plants: true }]) { const h = k.house({ ...o, seed: x }); h.position.set(x += 5, 0, -9); k.add(h) }
+      x = -8; for (const rig of ['sail', 'furled', 'cabin', 'none']) { const b = k.boat({ length: 3, rig, seed: 2, lamp: true }), s = new k.THREE.Box3().setFromObject(b).getSize(new k.THREE.Vector3()); if (Math.max(s.x, s.z) < 2.8 || Math.max(s.x, s.z) > 4.6) throw Error(rig + ' is ' + s.x + ' by ' + s.z); b.position.set(x += 4, 0, 0); k.add(b) } }"""
+    pictures, _ = stills(world=world, mode="place", only=[0])
+    assert pictures[0].std() > 15
+
+
+@browser
+@pytest.mark.parametrize("design", list(catalog.DESIGNS))
+def test_every_design_gives_its_own_picture(design):
+    scene = "function direct(k, s) { s.actors.Pip.place(0, 0, 0).feel(0, 'happy'); s.shot(0, { on: ['Pip'], size: 'full' }) }"
+    fox = "function build(k) { return k.character(k.animal({ species: 'fox', stands: 2, height: .9 })) }"
+    a, b = (stills(world=SET, cast={"Pip": {"code": fox, "height": .9}}, scene=scene, duration=2, times=[1], design=d)[0][0] for d in (design, "chibi" if design == "film" else "film"))
+    assert a.std() > 15 and np.abs(a.astype(float) - b).mean() > 1.2
+
+
+@browser
+def test_a_packed_scene_carries_its_brightness_and_no_program(tmp_path):
+    path = tmp_path / "scene.json"
+    direct = "function direct(k, s) { s.actors.Pip.place(0, 0, 0); s.shot(0, { on: ['Pip'], size: 'full' }); /* SECRET WORDS */ }"
+    render3d.render({"kind": "pack", "size": [160, 90], "spec": {"style": "animated", "world": SET, "cast": {"Pip": {"code": PIP, "height": 1.4}}, "scene": direct, "duration": 1, "film": True}, "fps": 10, "files": [str(path)]})
+    text = path.read_text()
+    d = json.loads(text)
+    assert d["bright"] and all(0 < b < 1 for _, b in d["bright"])
+    assert "function" not in text and "SECRET WORDS" not in text
+
+
+@browser
+@pytest.mark.skipif(not (os.environ.get("STUDIO_BLENDER") and shutil.which(os.environ["STUDIO_BLENDER"])), reason="needs Blender: set STUDIO_BLENDER")
+def test_the_film_renderer_makes_a_clip_goes_on_after_a_stop_and_saves_a_blender_file(tmp_path, monkeypatch):
+    monkeypatch.setitem(blender.QUALITY, "draft", {**blender.QUALITY["draft"], "lines": 90, "samples": 2, "fps": 5})
+    direct = "function direct(k, s) { s.actors.Pip.place(0, 0, 0).do(0, 'wave'); s.shot(0, { on: ['Pip'], size: 'full' }) }"
+    spec, seen = {"style": "animated", "world": SET, "cast": {"Pip": {"code": PIP, "height": 1.4}}, "scene": direct, "duration": 1}, []
+    blender.clip(spec, tmp_path / "a.mp4", (160, 90), "draft", lambda: len(seen) >= 2, seen.append)
+    kept = sorted((tmp_path / "frames").rglob("f-*.jpg"))
+    assert not (tmp_path / "a.mp4").exists() and len(kept) >= 2
+    before = {f.name: f.stat().st_mtime_ns for f in kept}
+    monkeypatch.setattr(shutil, "rmtree", lambda *a, **k: None)
+    blender.clip(spec, tmp_path / "a.mp4", (160, 90), "draft")
+    assert all((kept[0].parent / n).stat().st_mtime_ns == t for n, t in before.items())
+    assert duration(tmp_path / "a.mp4") == pytest.approx(1, abs=.1)
+    frame = cv2.imread(str(kept[0]))
+    assert frame.std() > 12 and 40 < frame.mean() < 215
+    blender.export(spec, tmp_path / "a.blend", (160, 90))
+    assert (tmp_path / "a.blend").stat().st_size > 50_000
+
+
+# ---------------------------------------------------------------- music and sound
+
+def test_a_wrong_note_is_explained_with_its_place():
+    for bad, says in (("H4:4", "H4"), ("C4:3", "bar"), ("E4:1 G4:1 C5:9", "bar")):
+        tune = json.loads(json.dumps(TUNE))
+        tune["sections"][0]["parts"][0]["notes"] = " | ".join([bad] + ["C4:4"] * 7)
+        with pytest.raises(ValueError) as e:
+            composer.check(tune, 1)
+        assert says in str(e.value) and "flute" in str(e.value).lower()
+
+
+def test_every_instrument_plays_without_the_download():
+    for name in [*sampler.INSTRUMENTS, "drums"]:
+        x = sampler.play(name, 60 if name != "drums" else 38, .8, .5, None)
+        assert np.isfinite(x).all() and np.abs(x).max() > .005, name
+
+
+def test_every_sound_a_scene_may_ask_for_exists_and_is_heard():
+    script = (render3d.STAGE / "film.js").read_text(encoding="utf-8")
+    kinds = re.findall(r"'(\w+)'", re.search(r"export const SOUNDS = \[(.*?)\]", script)[1])
+    assert len(kinds) > 30
+    for kind in kinds:
+        assert kind in foley.LEVEL
+        x = foley.make(kind)
+        assert np.isfinite(x).all() and np.abs(x).max() > .02, kind
+    x = foley.track([{"t": .5, "kind": "bell", "level": .8}], 3)
+    assert np.abs(x[:int(.45 * RATE)]).max() < 1e-4
+
+
+# ---------------------------------------------------------------- the example film
+
+def test_the_example_is_added_once_and_stays_away_when_deleted(home, monkeypatch, tmp_path):  # noqa: F811
+    source = tmp_path / "package" / "example"
+    source.mkdir(parents=True)
+    p = store.Project(id="feedfacecafe", title="Example", idea="x", engines=OFFLINE, demo=True)
+    (source / "project.json").write_text(json.dumps(p.model_dump()))
+    monkeypatch.setattr(config, "PACKAGE", source.parent)
+    a = store.Store()
+    a.example()
+    a.load()
+    assert a.get("feedfacecafe").demo
+    shutil.rmtree(config.DATA / "projects" / "feedfacecafe")
+    b = store.Store()
+    b.example()
+    b.load()
+    assert b.get("feedfacecafe") is None
+
+
+def test_the_shipped_example_is_complete():
+    folder = config.PACKAGE / "example"
+    if not folder.exists():
+        pytest.skip("the example film is not in this copy")
+    p = store.Project(**json.loads((folder / "project.json").read_text(encoding="utf-8")))
+    assert p.demo and p.status == "ready" and (folder / p.film).exists()
+    for x in (*p.characters, *p.places, p.score, *p.scenes):
+        for t in x.takes:
+            assert not t.file or (folder / t.file).exists(), t.file
+    assert all(theatre.place_of(p, s) for s in p.scenes)
+    assert sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) < 25e6
