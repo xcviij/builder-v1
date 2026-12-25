@@ -77,7 +77,7 @@ export class Actor {
     this.height = this.box.max.y; this.length = Math.max(this.box.max.z - this.box.min.z, this.box.max.x - this.box.min.x)
     this.leg = J.legL ? Math.max(.05, J.legL[1] - J.footL[1]) : this.height * .4
     this.face(def.face)
-    this.events = { walk: [], face: [], look: [], mood: [[-9, 'neutral']], act: [], hold: [], pose: [], scale: 1 }; this.at0 = [0, 0, 0]; this.talk = null; this.ground = () => 0
+    this.events = { walk: [], face: [], look: [], mood: [[-9, 'neutral']], act: [], hold: [], pose: [], breath: [], scale: 1 }; this.at0 = [0, 0, 0]; this.talk = null; this.ground = () => 0
   }
 
   // ---------------------------------------------------------------- face
@@ -275,7 +275,8 @@ export class Actor {
       u.uTop.value = mix(1.02 - M[2] * 1.5, -.42, shut); u.uLow.value = mix(-1.05 + M[3] * 1.15, -.46, shut); u.uTilt.value = side * M[1] * .42 * -1 * (1 - shut)
     }
     for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, M[1]) * size * .22, (M[0] * .5 - Math.max(0, M[1]) * .3 + talk * .12) * size, 0)) }, th * .35)).sub(H); b.rotation.z = side * M[1] * 26 * rad }
-    const open = Math.max(M[5] * (1 - .5 * talk), talk * .85, c.mouth), round = talk > .05 ? mix(.72, 1.12, noise(t * 7, this.seed)) : 1
+    let blow = 0; for (const [a, b] of this.events.breath) blow = Math.max(blow, smooth(a - .2, a, t) * smooth(b + .25, b, t))
+    const open = Math.max(blow * .7, M[5] * (1 - .5 * talk), talk * .85, c.mouth), round = talk > .05 ? mix(.72, 1.12, noise(t * 7, this.seed)) : 1
     if (this.bones.jaw) this.bones.jaw.rotation.x = open * 24 * rad
     this.drawMouth(M[4] * (1 - talk * .35), this.bones.jaw && this.def.face.mouth?.jawOnly ? 0 : open, M[6] * round)
   }

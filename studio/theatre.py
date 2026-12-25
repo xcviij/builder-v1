@@ -177,7 +177,7 @@ Characters stand on the ground, on decks and on k.ground, not on props.
 EFFECTS: s.effect(t, kind, {from, to, for: seconds, size, amount, color}). kinds: fire, smoke, steam, sparks, magic, splash, dust, confetti, hearts. from is a \
 name (their mouth), [x,y,z] or an object. With to, it streams there: a dragon's breath, water from a hose, a spell. size 1 suits a small creature or a candle, \
 3 a bonfire. Never build these from balls. s.light([x,y,z] or object, [[t,power],...], {color,reach}) is a lamp that comes on, fades or dims: power 0 to 8. \
-s.glow(object, [[t,strength],...]) makes an object of yours light up.
+s.glow(object, [[t,strength],...]) makes an object of yours light up: .4 to .8 keeps its color, more turns white.
 
 CAMERA: s.shot(t, {on:['Name'], size, angle, height, move, lens, offset}). A new shot is a cut.
 - size: 'extreme' (eyes), 'close', 'medium', 'full' (whole body), 'wide', 'vast'. \
@@ -221,7 +221,7 @@ join cleanly and bend at the right place? Is anything floating, missing or lumpy
     "place": """The pictures show the set from the front, right, left, and from high up or close. Check: is it clearly the described place? Is the stage in the middle clear \
 and flat? Is anything floating, sunk or cutting through something else? Are there empty edges, bare horizons or a dull foreground? Do sizes agree? Is the light \
 beautiful, neither muddy nor burnt out?""",
-    "scene": """The pictures show each shot near its start and end, in order (only its middle when there are more than four shots). Check: does it tell the described \
+    "scene": """The pictures show each shot near its start and end, in order (only its middle when there are more than five shots). Check: does it tell the described \
 moment? Is each speaker's face seen? Are people well framed, not cut off, blocked, overlapping or facing away without reason? Are hands and props in the right \
 place? Does the feeling show? Do the shots vary and connect? The measured facts below the pictures are reliable: fix each fault they name.""",
 }

@@ -94,6 +94,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
       effect(t, kind, o = {}) {
         if (!Number.isFinite(t)) throw Error('s.effect: the first value must be a time in seconds'); if (!EFFECTS.includes(kind)) throw Error(`s.effect: there is no "${kind}". Use ${EFFECTS.join(', ')}`)
         const spot = x => { if (typeof x === 'string' && !S.actors[x]) throw Error(`s.effect: nobody called "${x}"`); if (typeof x === 'string') return () => S.actors[x].mouthAt(S.now); if (Array.isArray(x)) return () => new V3(...x); if (x?.isObject3D) return () => x.getWorldPosition(new V3()); throw Error('s.effect needs from: a name, [x,y,z] or an object') }
+        if (typeof o.from === 'string' && ['fire', 'smoke', 'steam', 'magic', 'splash'].includes(kind)) S.actors[o.from].events.breath.push([t, t + (o.for ?? .8)])
         const e = effect(kind, t, { ...o, from: spot(o.from), to: o.to == null ? null : spot(o.to), last: o.for ?? .8, seed: S.effects.length + 1, toon: !!look.toon }); S.effects.push(e); S.scene.add(e.object)
       },
       /** A light, or the glow of an object, that changes: keys are [[time, strength], ...]. */
@@ -223,6 +224,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     for (const [name, v] of Object.entries(seen)) { const share = v.filter(Boolean).length / n; if (share < .2) out.push(`${name} is almost never in view`) }
     if (this.lines.some(l => this.actors[l.who])) for (const l of this.lines) { const a = this.actors[l.who]; if (!a) continue; let ok = 0; for (const u of [.2, .5, .8]) { const t = mix(l.start, l.end, u); this.act(t); const c = this.camAt(t), h = a.headAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld(); frus.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse)); const f = a.s('h', t); if (frus.containsPoint(h) && (c.pos.x - h.x) * Math.sin(f) + (c.pos.z - h.z) * Math.cos(f) > -.2 * h.distanceTo(c.pos)) ok++ } if (!ok) out.push(`${l.who}'s face is never seen while saying the line at ${l.start.toFixed(1)}s`) }
     out.push(`shots start at ${this.shots.map(s => s.t.toFixed(1) + 's').join(', ')}`)
+    for (const s of this.shots) if (s.end - s.t < .8 && this.shots.length > 1) out.push(`the shot at ${s.t.toFixed(1)}s lasts only ${(s.end - s.t).toFixed(1)} seconds, too short to read`)
     for (const s of this.shots) if (s.blocked) out.push(`something blocks the view in the shot at ${s.t.toFixed(1)}s`)
     // The same fault at several moments is one fault.
     const once = new Map(); for (const x of out) { const at = / at ([\d.]+)s$/.exec(x), key = at ? x.slice(0, at.index) : x, had = once.get(key); once.set(key, had ? [had[0], at?.[1]] : [at?.[1], null]) }
@@ -259,7 +261,7 @@ export async function sheet(film, spec) {
     const list = inside ? [V(0, 1.5, inside.d * .48, 0, 1, 0, 60), V(inside.w * .4, 1.3, inside.d * .42, -1, .9, -1, 50), V(-inside.w * .4, 1.3, inside.d * .42, 1, .9, -1, 50), V(0, 1, 2.6, 0, .8, 0, 34)] : [V(0, 1.7, 8.5, 0, 1.2, 0, 42), V(7, 1.5, 5, -1, 1, -1, 42), V(-7, 1.5, 5, 1, 1, -1, 42), V(0, 7, 17, 0, .5, -2, 42)]
     for (const c of spec.only !== undefined ? [list[spec.only]] : list) { film.render(3, c); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'shots') { // the start and end of every shot
-    film.load(spec); const L = film.shots, each = L.length > 4 ? [.5] : [.2, .85]
+    film.load(spec); const L = film.shots, each = L.length > 5 ? [.55] : [.2, .85]
     for (const s of L.slice(0, 8)) for (const u of each) { film.render(mix(s.t, s.end, u)); out.push(await film.jpeg(.9)) }
   } else { film.load(spec); for (const t of spec.times) { film.render(clamp(t, 0, spec.duration - .01)); out.push(await film.jpeg(.94)) } }
   return out
