@@ -221,6 +221,15 @@ def test_a_look_is_always_sent_even_if_the_writer_forgot_to_list_the_character()
     assert "red coat" not in engines.picture_prompt(p, p.scenes[2])
 
 
+def test_word_only_engines_never_get_a_wide_shot_of_a_character():
+    p = cast_film()
+    for s in p.scenes:
+        s.shot = "wide shot"
+    prompts = [engines.picture_prompt(p, s) for s in p.scenes]
+    assert ["Wide shot" in x for x in prompts] == [False, False, True]
+    assert "Wide shot" in engines.picture_prompt(p, p.scenes[0], ["Image 1 is the girl"])
+
+
 def test_characters_who_share_a_noun_keep_their_names():
     p = cast_film(characters=[ADA, {**BO, "noun": "girl"}])
     assert "Ada hugs Bo" in engines.picture_prompt(p, p.scenes[1], ["Image 1 is Ada"])

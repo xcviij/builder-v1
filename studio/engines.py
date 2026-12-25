@@ -217,6 +217,8 @@ def picture_prompt(p: Project, s: Scene, references: list[str] | None = None, no
         parts += [f"{labels[c.name].capitalize()} is {c.look}" for c in cast]
         parts.append(shot + _named(s.visual, labels))
     else:
+        if cast and s.shot == "wide shot":
+            shot = "Full body shot: "  # asked for a wide shot, word-only models draw the view and forget the character
         parts.append(shot + _described(s.visual, cast, labels))
     if place:
         parts.append(f"Setting: {place.look}")
