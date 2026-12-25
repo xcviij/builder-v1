@@ -199,7 +199,7 @@ export class Actor {
     this.root.updateMatrixWorld(true)
     this.limbs(t, c, ph, go, run, v)
     this.root.updateMatrixWorld(true)
-    for (const o of this.events.hold) { const on = t >= o.t0 && t < o.t1; if (!on) { if (o.shown && this.stage.held.get(o.object) === o) o.object.visible = true; continue }
+    for (const o of this.events.hold) { const on = t >= o.t0 && t < o.t1; if (!on) continue
       const b = o.by === 'mouth' ? B.head : B['hand' + o.by] ?? B.head, p = new V3(...o.offset).multiplyScalar(S); this.stage.held.set(o.object, o); o.shown = true
       if (o.by === 'mouth' && this.mouth) p.add(b.localToWorld(this.mouth.at.clone().sub(new V3(...this.def.joints.head)))); else if (this.tips?.[o.by]) p.add(this.tips[o.by]); else p.add(b.getWorldPosition(new V3()))
       const q = o.upright ? new Q().setFromAxisAngle(new V3(0, 1, 0), h) : b.getWorldQuaternion(new Q()), par = o.object.parent; if (par && par !== this.stage.scene) this.stage.scene.attach(o.object); else if (!par) this.stage.scene.add(o.object)

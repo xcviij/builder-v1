@@ -69,7 +69,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
   load(spec) {
     Object.keys(look).forEach(k => delete look[k]); Object.assign(look, LOOKS[spec.style] ?? LOOKS.animated); setDesign(spec.design); if (!look.toon && !look.mono) Object.assign(look, design.look)
     Object.assign(quality, spec.film ? { detail: 1.2, hair: 1.7, film: true } : { detail: 1, hair: spec.quick ? .45 : 1, film: false })
-    this.spec = spec; this.scene = new THREE.Scene(); this.actors = {}; this.held = new Map(); this.effects = []; this.shots = []; this.updates = []; this.T = spec.duration; this.move = spec.move
+    this.spec = spec; this.scene = new THREE.Scene(); this.actors = {}; this.held = new Map(); this.effects = []; this.shots = []; this.updates = []; this.left = []; this.moved = new Set(); this.T = spec.duration; this.move = spec.move
     const kit = this.kit = makeKit(spec.tweaks); this.controls = { world: kit.controls, cast: {} }
     if (spec.world) run(spec.world, 'build', 'the place')(kit); else studio(kit)
     this.scene.add(kit.group); this.light(kit)
@@ -89,10 +89,28 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
       num('amount', 'How much it moves', s.amount ?? 1, 0, 2.5); num('lens', 'Lens (small is closer)', s.lens ?? LENS[s.size] ?? 32, 12, 75)
     }); this.shots.sort((a, b) => a.t - b.t); this.shots[0].t = 0; this.shots = this.shots.filter((s, i, q) => s.t < this.T && (!q[i + 1] || q[i + 1].t - s.t > .3 || i === 0))
     this.scene.updateMatrixWorld(true); this.solids = []; kit.group.traverse(o => { if (o.isMesh && o.userData.solid) this.solids.push(o) })
+    this.letGo()
     this.air = air(spec.air, this.w / this.h); if (this.air) this.scene.add(this.air)
     this.act(0); this.shots.forEach((s, i) => { s.i = i; s.end = this.shots[i + 1]?.t ?? this.T; this.frameShot(s) })
     this.controls.shots = this.shots.map(s => ({ t: +s.t.toFixed(2), end: +s.end.toFixed(2), size: s.size, on: s.on.filter(n => typeof n === 'string'), blocked: !!s.blocked }))
     return { shots: this.shots.length }
+  }
+  /** People who stand inside furniture, and shots where something right in front of the lens hides the scene. */
+  crowded() {
+    const out = [], mats = new Map(), ray = new THREE.Raycaster(), busy = ['sit', 'sleep', 'climb', 'swim', 'kneel'], hit = (p, d, far) => { ray.set(p, d); ray.far = far; return ray.intersectObjects(this.solids, false).length > 0 }
+    for (const m of this.solids) for (const x of [].concat(m.material)) if (!mats.has(x)) { mats.set(x, x.side); x.side = THREE.DoubleSide }
+    for (const a of this.list) { let old = null; for (let i = 0; i < 24; i++) {
+      const t = (i + .5) / 24 * this.T, x = a.s('x', t), z = a.s('z', t); if (a.s('fly', t) > .3 || a.events.act.some(e => busy.includes(e.act) && t > e.t - .3 && t < e.t + (e.for ?? 1e6) + .3) || (old && Math.hypot(x - old[0], z - old[1]) < .12)) continue; old = [x, z]
+      let n = 0; for (let j = 0; j < 8; j++) { const d = new V3(Math.sin(j * .785), 0, Math.cos(j * .785)); if ([.3, .5].some(h => hit(new V3(x, a.s('y', t) + a.tall * h, z), d, a.tall * .085))) n++ }
+      if (n > 1) out.push(`${a.name} stands inside something solid at ${t.toFixed(1)}s`)
+    } }
+    for (const s of this.shots) { let worst = 0; for (const u of [.1, .5, .9]) {
+      const t = mix(s.t, s.end, u), c = this.camAt(t), f = c.at.clone().sub(c.pos).normalize(), h = Math.tan(c.fov * rad / 2), r = new V3().crossVectors(f, new V3(0, 1, 0)).normalize(), up = new V3().crossVectors(r, f), near = Math.min(c.focus, ...(s.actors ?? []).map(a => a.headAt(t).distanceTo(c.pos))) * .5; let n = 0
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) if (hit(c.pos, f.clone().addScaledVector(r, (i / 2.5 - 1) * .9 * h * this.w / this.h).addScaledVector(up, (j / 1.5 - 1) * .85 * h).normalize(), near)) n++
+      worst = Math.max(worst, n / 24)
+    } if (worst > .3) out.push(`something close to the lens hides ${Math.round(worst * 100)}% of the picture in the shot at ${s.t.toFixed(1)}s`) }
+    for (const [m, side] of mats) m.side = side
+    return out
   }
   /** Everything that makes a noise: the director's own cues, footsteps, effects and landings. pan runs from -1 to 1. */
   noises() {
@@ -109,7 +127,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
       start: i => L.at(Math.min(i, L.length - 1))?.start ?? this.T * i / Math.max(1, L.length || 3), end: i => L.at(Math.min(i, L.length - 1))?.end ?? this.T * (i + 1) / Math.max(1, L.length || 3), at: u => u * this.T,
       shot(t, o = {}) { if (!Number.isFinite(t)) throw Error('s.shot: the first value must be a time in seconds'); for (const n of [].concat(o.on ?? [])) if (typeof n === 'string' && !S.actors[n]) throw Error(`s.shot: nobody called "${n}"`); S.shots.push({ size: 'medium', ...o, on: [].concat(o.on ?? Object.keys(S.actors)), t }) },
       put(o, x, y, z, turn = 0) { o.position.set(x, y, z); o.rotation.y = turn * rad; S.scene.add(o); return o },
-      move(o, keys) { if (!Array.isArray(keys?.[0])) throw Error('s.move needs keys like [[t, x, y, z, turn, scale], ...]'); if (!o.parent) S.scene.add(o); const size = o.scale.clone(); S.updates.push(t => { const h = S.held.get(o); if (h && t >= h.t0 && t < h.t1) return; let i = 0; while (i + 1 < keys.length && keys[i + 1][0] <= t) i++; const a = keys[i], b = keys[Math.min(i + 1, keys.length - 1)], k = smooth(a[0], b[0], t), g = (j, d) => mix(a[j] ?? d, b[j] ?? d, a === b ? 0 : k); o.position.set(g(1, 0), g(2, 0), g(3, 0)); o.rotation.y = g(4, 0) * rad; o.scale.copy(size).multiplyScalar(Math.max(1e-4, g(5, 1))) }); return o },
+      move(o, keys) { if (!Array.isArray(keys?.[0])) throw Error('s.move needs keys like [[t, x, y, z, turn, scale], ...]'); if (!o.parent) S.scene.add(o); const size = o.scale.clone(); S.moved.add(o); S.updates.push(t => { const h = S.held.get(o); if (h && t >= h.t0 && t < h.t1) return; let i = 0; while (i + 1 < keys.length && keys[i + 1][0] <= t) i++; const a = keys[i], b = keys[Math.min(i + 1, keys.length - 1)], k = smooth(a[0], b[0], t), g = (j, d) => mix(a[j] ?? d, b[j] ?? d, a === b ? 0 : k); o.position.set(g(1, 0), g(2, 0), g(3, 0)); o.rotation.y = g(4, 0) * rad; o.scale.copy(size).multiplyScalar(Math.max(1e-4, g(5, 1))) }); return o },
       show(o, t0, t1 = 1e9) { if (!o.parent) S.scene.add(o); S.updates.push(t => { o.visible = t >= t0 && t < t1 }); return o },
       effect(t, kind, o = {}) {
         if (!Number.isFinite(t)) throw Error('s.effect: the first value must be a time in seconds'); if (!EFFECTS.includes(kind)) throw Error(`s.effect: there is no "${kind}". Use ${EFFECTS.join(', ')}`)
@@ -240,7 +258,22 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
 
   // ---------------------------------------------------------------- one frame
 
-  act(t) { time.value = t; this.held.clear(); for (const f of this.kit.updates) f(t); for (const f of this.updates) f(t); for (const a of this.list) a.apply(t) }
+  act(t) {
+    time.value = t; this.held.clear(); for (const f of this.kit.updates) f(t); for (const f of this.updates) f(t); for (const a of this.list) a.apply(t)
+    for (const l of this.left) { const u = t - l.t; if (u < 0 || t >= l.next || this.held.has(l.o)) continue; l.o.position.copy(l.p); l.o.quaternion.copy(l.q); l.o.position.y = l.p.y > l.rest ? Math.max(l.rest, l.p.y - 4.9 * u * u) : mix(l.p.y, l.rest, smooth(0, .12, u)) }
+  }
+  /** Whatever someone lets go of falls onto what is below it, and stays there until it is picked up again. */
+  letGo() {
+    const all = this.list.flatMap(a => a.events.hold)
+    for (const h of all) {
+      if (!(h.t1 < this.T) || this.moved.has(h.object)) continue
+      const next = Math.min(1e9, ...all.filter(x => x !== h && x.object === h.object && x.t0 >= h.t1 - .05).map(x => x.t0)); if (next < h.t1 + .1) continue
+      this.act(h.t1 - .002); const o = h.object; o.updateMatrixWorld(true); const p = o.position.clone(), box = new THREE.Box3().setFromObject(o), foot = p.y - box.min.y
+      const below = this.solids.length ? new THREE.Raycaster(new V3(p.x, box.min.y + .08, p.z), new V3(0, -1, 0), 0, 30).intersectObjects(this.solids, false)[0]?.point.y : undefined
+      const rest = Math.max(below ?? -1e9, this.floor(p)) + foot; this.left.push({ o, t: h.t1, next, p, q: o.quaternion.clone(), rest })
+      const drop = p.y - rest; if (drop > .15) this.cues.push({ t: h.t1 + Math.sqrt(drop / 4.9), kind: 'thump', level: .3, size: .3, x: p.x, y: rest, z: p.z })
+    }
+  }
   render(t, view) {
     if (look.hold) t = Math.floor(t * 30 / look.hold + 1e-4) * look.hold / 30 // moved by hand, so it holds each pose
     this.act(t); if (look.toon) this.scene.traverse(o => { if (o.isPointLight) { if (!this.kit.lamps.includes(o)) o.intensity = (o.userData.full ??= o.intensity) * .3; else o.intensity *= .3 } }); const c = view ?? this.camAt(t), k = this.cam, r = this.r; k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld()
@@ -265,7 +298,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     const out = [], n = 24, frus = new THREE.Frustum(), seen = {}, k = this.cam
     for (let i = 0; i < n; i++) {
       const t = (i + .5) / n * this.T; this.act(t); const c = this.camAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld(); frus.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse))
-      for (const a of this.list) { const h = a.headAt(t), ok = frus.containsPoint(h); (seen[a.name] ??= []).push(ok); for (const b of this.list) if (a.name < b.name) { const d = Math.hypot(a.s('x', t) - b.s('x', t), a.s('z', t) - b.s('z', t)); if (d < (a.tall + b.tall) * .11) out.push(`${a.name} and ${b.name} stand inside each other at ${t.toFixed(1)}s`) } const v = a.s('w', t); if (v > a.leg * a.root.scale.x * 12) out.push(`${a.name} moves impossibly fast (${v.toFixed(1)} m/s) at ${t.toFixed(1)}s`) }
+      for (const a of this.list) { const h = a.headAt(t), ok = frus.containsPoint(h); (seen[a.name] ??= []).push(ok); for (const b of this.list) if (a.name < b.name) { const d = Math.hypot(a.s('x', t) - b.s('x', t), a.s('z', t) - b.s('z', t)); if (d < (a.tall + b.tall) * .11) out.push(`${a.name} and ${b.name} stand inside each other at ${t.toFixed(1)}s`) } const v = a.s('w', t); if (v > a.leg * a.root.scale.x * 16) out.push(`${a.name} moves impossibly fast (${v.toFixed(1)} m/s) at ${t.toFixed(1)}s`) }
     }
     for (const s of this.shots) { // is the head of everyone the shot is about whole?
       const t = mix(s.t, s.end, .6); this.act(t); const c = this.camAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld()
@@ -274,6 +307,7 @@ float disc=moon>.5?smoothstep(.99925,.9994,m):smoothstep(.9988,.9993,m);c+=disc*
     for (const [name, v] of Object.entries(seen)) { const share = v.filter(Boolean).length / n; if (share < .2) out.push(`${name} is almost never in view`) }
     if (this.lines.some(l => this.actors[l.who])) for (const l of this.lines) { const a = this.actors[l.who]; if (!a) continue; let ok = 0; for (const u of [.2, .5, .8]) { const t = mix(l.start, l.end, u); this.act(t); const c = this.camAt(t), h = a.headAt(t); k.position.copy(c.pos); k.fov = c.fov; k.updateProjectionMatrix(); k.lookAt(c.at); k.updateMatrixWorld(); frus.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(k.projectionMatrix, k.matrixWorldInverse)); const f = a.s('h', t); if (frus.containsPoint(h) && (c.pos.x - h.x) * Math.sin(f) + (c.pos.z - h.z) * Math.cos(f) > -.2 * h.distanceTo(c.pos)) ok++ } if (!ok) out.push(`${l.who}'s face is never seen while saying the line at ${l.start.toFixed(1)}s`) }
     for (const s of this.shots) if (s.end - s.t < .8 && this.shots.length > 1) out.push(`the shot at ${s.t.toFixed(1)}s lasts only ${(s.end - s.t).toFixed(1)} seconds, too short to read`)
+    out.push(...this.crowded())
     for (const s of this.shots) if (s.blocked) out.push(`something blocks the view in the shot at ${s.t.toFixed(1)}s`)
     // The same fault at several moments is one fault.
     const once = new Map(); for (const x of out) { const at = / at ([\d.]+)s$/.exec(x), key = at ? x.slice(0, at.index) : x, had = once.get(key); once.set(key, had ? [had[0], at?.[1]] : [at?.[1], null]) }

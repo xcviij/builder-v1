@@ -171,7 +171,8 @@ for small characters. Feet, terrain and turning are handled.
 - feel(t, mood): {moods}.
 - do(t, action, {for: seconds, hand:'L'|'R', at: target}): {acts}. sit, kneel, lie, sleep, fall and swim last until `for` ends. sit takes \
 {on: seat height}. point and reach take at. jump takes high.
-- hold(t, object, {by:'R'|'L'|'mouth', until, upright, raise:0 to 1, offset}): carries a prop, which hangs from its own origin. Origin at the grip.
+- hold(t, object, {by:'R'|'L'|'mouth', until, upright, raise:0 to 1, offset}): carries a prop, which hangs from its own origin. Origin at the grip. \
+When it is let go it falls onto what is below. To hand it over, let the next person hold the same object from that moment.
 - pose(t, {armL:[x,y,z], head:[x,y,z]}, {for}): extra bone angles in degrees, when no action fits. Bones: {bones}. \
 x tips forward or lifts, y turns to their left, z leans.
 Mouths follow the recorded voices. Breathing, blinking and small movements are automatic.
