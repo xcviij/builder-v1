@@ -29,16 +29,16 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Story Studio", lifespan=lifespan, docs_url=None, redoc_url=None)
-LOCAL = {"127.0.0.1", "localhost"}
+ALLOWED_HOSTS = {"127.0.0.1", "localhost"}
 
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
     """Other websites must not be able to reach this app through the browser: it can spend money."""
     origin = request.headers.get("origin")
-    if request.url.hostname not in LOCAL or (
+    if request.url.hostname not in ALLOWED_HOSTS or (
             request.method not in ("GET", "HEAD") and origin and urlparse(origin).netloc != request.headers.get("host")):
-        return JSONResponse({"detail": "Open Story Studio from this computer."}, status_code=403)
+        return JSONResponse({"detail": "Open Story Studio from the computer it runs on. For your own devices, start it with --tailscale."}, status_code=403)
     response = await call_next(request)
     if not request.url.path.startswith("/media/"):
         response.headers["Cache-Control"] = "no-cache"

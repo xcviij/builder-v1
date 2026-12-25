@@ -8,11 +8,12 @@ narration, captions and music. Everything runs from your own computer.
 Needs Python 3.11 or newer. ffmpeg is included.
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements-studio.txt
-python -m studio
+python3 -m venv .venv            # Ubuntu may first need: sudo apt install python3-venv
+.venv/bin/pip install -r requirements-studio.txt
+.venv/bin/python -m studio
 ```
+
+On Windows, use `.venv\Scripts\python` in place of `.venv/bin/python`, and `.venv\Scripts\pip` for pip.
 
 Your browser opens at http://127.0.0.1:8321. The first narrated film downloads a 120 MB voice model once.
 
@@ -39,6 +40,14 @@ Add them in **Settings**, or set them before starting:
 Each film has a spending limit that you see before you press the button. The app stops rather than go over it.
 It works from list prices checked on 2026-12-23 (`studio/catalog.py`), so also set a budget with your provider.
 
+## Use it from your phone
+
+With [Tailscale](https://tailscale.com) on both devices, run this once: `sudo tailscale serve --bg 8321`.
+Then start the app with `.venv/bin/python -m studio --tailscale` and open the `https://` address it prints.
+
+Anyone who can reach this computer on your Tailscale network can then use the app, including any paid keys saved in it.
+Never use `tailscale funnel`: that would put the app on the public internet.
+
 ## Good to know
 
 - **Free limits.** Without an account, Pollinations allows one picture every 45 seconds and 100 scripts a day per
@@ -47,7 +56,7 @@ It works from list prices checked on 2026-12-23 (`studio/catalog.py`), so also s
 - **Fully offline.** Choose *Basic outline*, *Built-in backdrops*, *Camera moves* and *Kokoro* (after its download).
 - **Privacy.** Online engines receive your story text and pictures. Claude Opus 5.6 requires 30-day data retention.
   Keys and films stay in `studio_data/` (change it with `STUDIO_DATA`).
-- **This computer only.** The app has no login, so it only accepts connections from the machine it runs on.
+- **This computer only.** The app has no login, so it only accepts connections from the machine it runs on, unless you start it with `--tailscale`.
 - **Rights.** Music is synthesised by the app. For pictures, video and voices, check each provider's terms
   before commercial use.
 

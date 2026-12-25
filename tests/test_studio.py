@@ -395,3 +395,22 @@ def test_paid_engine_without_key_is_refused_up_front(client):
     r = client.post("/api/projects", json={"idea": STORY, "engines": PAID, "approve": 5})
     assert r.status_code == 409 and "fal.ai" in r.json()["detail"]
     assert client.get("/api/projects").json() == []
+
+
+def test_tailscale_opens_exactly_one_more_address(client, monkeypatch):
+    from studio import __main__ as cli
+
+    status = {"BackendState": "Running", "Self": {"DNSName": "Desk.tail1.ts.net."}}
+    monkeypatch.setattr(cli.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": json.dumps(status)}))
+    name = cli.tailscale_name()
+    assert name == "desk.tail1.ts.net"
+    phone = {"Host": name, "Origin": f"https://{name}"}
+    body = {"name": "fal", "value": ""}
+    assert client.put("/api/keys", json=body, headers=phone).status_code == 403
+    monkeypatch.setattr(server, "ALLOWED_HOSTS", {*server.ALLOWED_HOSTS, name})
+    assert client.put("/api/keys", json=body, headers=phone).status_code == 200
+    assert client.put("/api/keys", json=body, headers={**phone, "Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/projects", headers={"Host": "other.tail1.ts.net"}).status_code == 403
+    status["BackendState"] = "Stopped"
+    with pytest.raises(SystemExit, match="not connected"):
+        cli.tailscale_name()
