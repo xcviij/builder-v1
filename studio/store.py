@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import random
 import re
 import shutil
 import threading
@@ -15,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from . import config
 
-Kind = Literal["image", "clip", "voice"]
+Kind = Literal["image", "clip", "voice", "portrait"]
 
 
 class Take(BaseModel):
@@ -28,18 +29,13 @@ class Take(BaseModel):
     duration: float = 0.0
     note: str = ""
     source: str = ""  # for clips: the image take it was made from
+    segments: list[tuple[float, float, str]] = Field(default_factory=list)  # for voices: start, length, words
 
 
-class Scene(BaseModel):
-    id: str
-    narration: str
-    visual: str
-    motion: str = ""
-    atmosphere: str = "none"
-    characters: list[str] = Field(default_factory=list)
+class Holder(BaseModel):
+    """Anything that collects takes: a scene, or a character with portraits."""
     takes: list[Take] = Field(default_factory=list)
     chosen: dict[str, str] = Field(default_factory=dict)  # kind -> take id
-    status: str = ""
 
     def take(self, kind: str) -> Take | None:
         tid = self.chosen.get(kind)
@@ -55,9 +51,41 @@ class Scene(BaseModel):
                 self.chosen.pop("clip", None)
 
 
-class Character(BaseModel):
+class Scene(Holder):
+    id: str
+    narration: str
+    visual: str
+    motion: str = ""
+    atmosphere: str = "none"
+    characters: list[str] = Field(default_factory=list)
+    place: str = ""
+    shot: str = ""
+    camera: str = ""
+    ambience: str = "none"
+    cast_fixed: bool = False  # the person chose who is in it, so names in the text no longer add anyone
+    chapter: int = 0
+    status: str = ""
+
+
+class Character(Holder):
+    id: str = Field(default_factory=lambda: new_id())
     name: str
     look: str
+    noun: str = ""      # what a picture model should call them: "fox", "old man"
+    kind: str = ""      # man, woman or child: guides the choice of voice
+    voice: str = ""     # empty means pick one automatically
+
+
+class Place(BaseModel):
+    name: str
+    look: str
+
+
+class Chapter(BaseModel):
+    title: str = ""
+    mood: str = "calm"
+    summary: str = ""
+    scenes: int = 1
 
 
 class Project(BaseModel):
@@ -73,8 +101,23 @@ class Project(BaseModel):
     captions: bool = True
     music: bool = True
     review: bool = False
-    mood: str = "calm"
+    pace: str = "normal"
+    tone: str = "auto"
+    audience: str = "everyone"
+    view: str = "narrator"
+    notes: str = ""
+    look_notes: str = ""
+    voice_speed: float = 1.0
+    caption_style: str = "classic"
+    sounds: bool = True
+    resolution: Literal[720, 1080] = 720
+    seed: int = Field(default_factory=lambda: random.randrange(2 ** 31))
+    mood: str = "calm"  # used when there are no chapters
     characters: list[Character] = Field(default_factory=list)
+    places: list[Place] = Field(default_factory=list)
+    chapters: list[Chapter] = Field(default_factory=list)
+    planned: bool = False  # cast, places and chapters exist
+    written: bool = False  # every scene exists
     scenes: list[Scene] = Field(default_factory=list)
     status: str = "queued"  # queued running review ready error cancelled
     step: str = ""
@@ -90,7 +133,14 @@ class Project(BaseModel):
 
     @property
     def size(self) -> tuple[int, int]:
-        return (1280, 720) if self.aspect == "landscape" else (720, 1280)
+        long, short = self.resolution * 16 // 9, self.resolution
+        return (long, short) if self.aspect == "landscape" else (short, long)
+
+    def cast(self, s: Scene) -> list[Character]:
+        """Who is in a scene: those listed, plus anyone its picture mentions by name."""
+        listed = {n.casefold() for n in s.characters}
+        return [c for c in self.characters if c.name.casefold() in listed
+                or (not s.cast_fixed and re.search(rf"\b{re.escape(c.name)}\b", s.visual))]  # "Will", not "will"
 
     @property
     def dir(self) -> Path:
@@ -111,13 +161,15 @@ class Store:
     def load(self) -> None:
         for f in (config.DATA / "projects").glob("*/project.json"):
             try:
-                p = Project.model_validate_json(f.read_text())
+                p = Project.model_validate_json(f.read_text(encoding="utf-8"))
             except ValueError as e:
                 print(f"Skipping unreadable project {f}: {e}")
                 continue
             if p.status in ("queued", "running"):
                 p.status, p.step = "error", ""
                 p.error = "The studio was closed while this was being made. Continue to pick up where it stopped."
+            if p.scenes and not p.chapters:  # made before chapters existed
+                p.planned = p.written = True
             for s in p.scenes:
                 s.status = ""
             self.projects[p.id] = p

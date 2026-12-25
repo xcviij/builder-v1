@@ -1,4 +1,4 @@
-"""The things that make words, pictures, clips and voices.
+"""The things that make pictures, clips and voices. (Scripts are in writing.py.)
 
 Each paid call goes through `Spend.reserve` first, so a project can never go
 over the limit its owner agreed to.
@@ -7,15 +7,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import json
 import re
 import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
 
+import numpy as np
 import requests
-from pydantic import BaseModel, Field
 
 from . import catalog, config, media
 from .store import Character, Project, Scene
@@ -42,6 +41,7 @@ class Cancelled(Exception):
 
 FAL_QUEUE = "https://queue.fal.run"
 FAL_POLL = 2.0
+TRIES = 5
 
 
 def _fal_message(r: requests.Response) -> str:
@@ -74,7 +74,9 @@ def fal_run(endpoint: str, payload: dict, cancelled, timeout: float = 900) -> di
     try:
         r = requests.post(f"{FAL_QUEUE}/{endpoint}", json=payload, headers=headers, timeout=60)
     except requests.RequestException as e:
-        raise EngineError(f"Could not reach fal.ai ({type(e).__name__}).") from e
+        # Only a request that never got through is certainly unbilled.
+        lost = isinstance(e, requests.ConnectTimeout) or any(x in str(e) for x in ("NewConnection", "NameResolution", "Proxy"))
+        raise EngineError(f"Could not reach fal.ai ({type(e).__name__}).", fatal=lost, unbilled=lost) from e
     try:
         _fal_check(r)
     except EngineError as e:
@@ -109,9 +111,17 @@ def fal_run(endpoint: str, payload: dict, cancelled, timeout: float = 900) -> di
         if status.get("status") == "COMPLETED":
             break
         time.sleep(FAL_POLL)
-    r = requests.get(job["response_url"], headers=headers, timeout=60)
-    _fal_check(r)
-    return r.json()
+    for attempt in range(TRIES):  # it is paid for now, so don't give up on one network hiccup
+        try:
+            r = requests.get(job["response_url"], headers=headers, timeout=60)
+            if r.status_code >= 500 or r.status_code == 429:
+                raise requests.ConnectionError(str(r.status_code))
+            _fal_check(r)
+            return r.json()
+        except requests.RequestException as e:
+            if attempt == TRIES - 1:
+                raise EngineError(f"fal.ai finished, but the result could not be fetched ({type(e).__name__}).") from e
+            time.sleep(FAL_POLL * (attempt + 1))
 
 
 def fal_paid(cost: float, spend, endpoint: str, payload: dict, cancelled, timeout: float = 900) -> dict:
@@ -126,233 +136,25 @@ def fal_paid(cost: float, spend, endpoint: str, payload: dict, cancelled, timeou
 
 def download(url: str, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".part")
-    try:
-        with requests.get(url, stream=True, timeout=120) as r:
-            r.raise_for_status()
-            with open(tmp, "wb") as f:
-                for chunk in r.iter_content(1 << 18):
-                    f.write(chunk)
-    except requests.RequestException as e:
-        tmp.unlink(missing_ok=True)
-        raise EngineError(f"A finished file could not be downloaded ({type(e).__name__}).") from e
-    tmp.replace(dest)
+    for attempt in range(TRIES):
+        try:
+            with requests.get(url, stream=True, timeout=120) as r:
+                r.raise_for_status()
+                with open(tmp, "wb") as f:
+                    for chunk in r.iter_content(1 << 18):
+                        f.write(chunk)
+            tmp.replace(dest)
+            return
+        except requests.RequestException as e:
+            if attempt == TRIES - 1:
+                tmp.unlink(missing_ok=True)
+                raise EngineError(f"A finished file could not be downloaded ({type(e).__name__}).") from e
+            time.sleep(FAL_POLL * (attempt + 1))
 
 
 def data_uri(path: Path) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
 
-
-# ---------------------------------------------------------------- writers
-
-MOODS = ["calm", "adventurous", "mysterious", "joyful", "sad", "tense"]
-ATMOSPHERES = ["none", "snow", "rain", "dust", "embers", "fireflies"]
-
-
-class ScriptScene(BaseModel):
-    narration: str
-    visual: str
-    motion: str = ""
-    atmosphere: str = "none"
-    characters: list[str] = Field(default_factory=list)
-
-
-class Script(BaseModel):
-    title: str
-    mood: str = "calm"
-    characters: list[Character] = Field(default_factory=list)
-    scenes: list[ScriptScene]
-
-
-SCRIPT_SCHEMA = {
-    "type": "object", "additionalProperties": False,
-    "required": ["title", "mood", "characters", "scenes"],
-    "properties": {
-        "title": {"type": "string"},
-        "mood": {"type": "string", "enum": MOODS},
-        "characters": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False, "required": ["name", "look"],
-            "properties": {"name": {"type": "string"}, "look": {"type": "string"}}}},
-        "scenes": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False,
-            "required": ["narration", "visual", "motion", "atmosphere", "characters"],
-            "properties": {
-                "narration": {"type": "string"}, "visual": {"type": "string"}, "motion": {"type": "string"},
-                "atmosphere": {"type": "string", "enum": ATMOSPHERES},
-                "characters": {"type": "array", "items": {"type": "string"}}}}},
-    },
-}
-
-
-def split_text(text: str, n: int) -> list[str]:
-    """Split someone's own words into at most n balanced chunks, at sentence ends."""
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?…。！？])[\"'”’]?\s+|\n+", text) if s.strip()]
-    n = max(1, min(n, len(sentences)))
-    target = sum(map(len, sentences)) / n
-    chunks: list[list[str]] = [[]]
-    used = 0
-    for i, s in enumerate(sentences):
-        left = len(sentences) - i
-        full = chunks[-1] and used + len(s) / 2 > target * len(chunks)
-        must = chunks[-1] and left <= n - len(chunks)
-        if len(chunks) < n and (full or must):
-            chunks.append([])
-        chunks[-1].append(s)
-        used += len(s)
-    return [" ".join(c) for c in chunks]
-
-
-def scenes_for(p: Project) -> int:
-    """Someone's own words decide the running time; an idea uses the chosen length."""
-    if p.verbatim:
-        by_length = round(len(p.idea) / (catalog.CHARS_PER_SECOND * catalog.speech_seconds(p.length)))
-        return len(split_text(p.idea, max(1, min(by_length, 24))))
-    return catalog.LENGTHS[p.length]
-
-
-def _brief(p: Project) -> tuple[str, str, list[str]]:
-    n = scenes_for(p)
-    language = catalog.NARRATORS[p.engines["voice"]][p.narrator][1]
-    chunks = split_text(p.idea, n) if p.verbatim else []
-    words = round(catalog.speech_seconds(p.length) * 2.5)
-    system = f"""You write and direct short narrated films. Reply with one JSON object only:
-{{"title": str, "mood": one of {MOODS}, "characters": [{{"name": str, "look": str}}],
-"scenes": [{{"narration": str, "visual": str, "motion": str, "atmosphere": one of {ATMOSPHERES}, "characters": [names]}}]}}
-
-- title: at most five words.
-- characters: only recurring ones. "look" is one precise sentence an illustrator could match every time: species or age, build, hair or fur, clothing, colors.
-- narration: what the listener hears, in {language}. Concrete and specific, with a clear beginning, a turn and a satisfying ending. No scene numbers or stage directions.
-- visual: one picture, in English. Name the subject, what they are doing, the place, the light and the framing. Never ask for text, captions or logos. Vary the framing between scenes.
-- motion: in English, what moves during the shot and one camera move.
-- atmosphere: particles that suit the place, otherwise "none"."""
-    if chunks:
-        listing = "\n".join(f"{i + 1}. {c}" for i, c in enumerate(chunks))
-        user = (f"The narration is already written and must not change. Direct exactly {len(chunks)} scenes, "
-                f"one for each numbered part, in order:\n\n{listing}")
-    else:
-        user = (f"Make a film of exactly {n} scenes, with about {words} words of narration in each scene "
-                f"({words + 4} at most), from this idea:\n\n{p.idea}")
-    return system, user, chunks
-
-
-def _parse(raw: str) -> Script:
-    start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end < start:
-        raise ValueError("no JSON object")
-    script = Script.model_validate(json.loads(raw[start:end + 1], strict=False))
-    script.scenes = [s for s in script.scenes if s.visual.strip()][:24]
-    if not script.scenes:
-        raise ValueError("no scenes")
-    return script
-
-
-def _finish(p: Project, script: Script, chunks: list[str]) -> Script:
-    if chunks:
-        if len(script.scenes) < len(chunks):
-            raise ValueError("a scene is missing")
-        script.scenes = script.scenes[:len(chunks)]
-        for scene, words in zip(script.scenes, chunks):
-            scene.narration = words
-    script.mood = script.mood if script.mood in MOODS else "calm"
-    for s in script.scenes:
-        s.atmosphere = s.atmosphere if s.atmosphere in ATMOSPHERES else "none"
-    return script
-
-
-def _daily_limit(r: requests.Response) -> None:
-    """Pollinations' daily cap won't clear by waiting a few seconds, so stop at once."""
-    if r.status_code == 402 and "a day" in r.text:
-        hours = re.search(r"in (\d+ (?:hours?|minutes?))", r.text)
-        raise EngineError("The free Pollinations limit for today is used up on your network"
-                          + (f". It resets in {hours[1]}" if hours else ""))
-
-
-def write_pollinations(p: Project, spend, cancelled) -> Script:
-    system, user, chunks = _brief(p)
-    last = "no reply"
-    for attempt in range(4):
-        if cancelled():
-            raise Cancelled
-        try:
-            r = requests.post("https://text.pollinations.ai/openai", timeout=120, json={
-                "model": "openai", "response_format": {"type": "json_object"},
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]})
-            if r.ok:
-                return _finish(p, _parse(r.json()["choices"][0]["message"]["content"] or ""), chunks)
-            _daily_limit(r)
-            last = f"HTTP {r.status_code}"
-        except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
-            last = type(e).__name__  # ValidationError and JSONDecodeError are ValueErrors
-        wait(3 + attempt * 6, cancelled)
-    raise EngineError(f"The free writer is not answering right now ({last}). Try again shortly")
-
-
-def write_claude(p: Project, spend, cancelled) -> Script:
-    import anthropic
-
-    system, user, chunks = _brief(p)
-    flat = catalog.WRITERS["claude"]["flat"]
-    spend.reserve(flat)
-    key = config.get_key("anthropic")
-    try:
-        client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()
-        with client.beta.messages.stream(
-            model="claude-opus-5-6",
-            max_tokens=32000,
-            system=system,
-            messages=[{"role": "user", "content": user}],
-            output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCRIPT_SCHEMA}},
-            # If a safety classifier declines, another Claude model gets one try.
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",
-        ) as stream:
-            reply = stream.get_final_message()
-    except anthropic.AuthenticationError as e:
-        spend.adjust(-flat)
-        raise EngineError("Anthropic did not accept the API key. Check it in Settings.", fatal=True) from e
-    except anthropic.RateLimitError as e:
-        spend.adjust(-flat)
-        raise EngineError("Anthropic's rate limit was reached. Wait a minute and continue.") from e
-    except anthropic.APIStatusError as e:
-        spend.adjust(-flat)
-        raise EngineError(f"Anthropic: {e.message}"[:300]) from e
-    except anthropic.APIConnectionError as e:
-        raise EngineError("Could not reach Anthropic.") from e
-    except (anthropic.AnthropicError, TypeError) as e:  # raised when no credentials resolve
-        spend.adjust(-flat)
-        raise EngineError("Add an Anthropic key in Settings to use this writer.", fatal=True) from e
-    used = (reply.usage.input_tokens * 4 + reply.usage.output_tokens * 20) / 1e6
-    spend.adjust(used - flat)
-    if reply.stop_reason == "refusal":
-        raise EngineError("Claude declined to write this story. Try rewording the idea.")
-    if reply.stop_reason != "end_turn":
-        raise EngineError(f"Claude could not finish the script ({reply.stop_reason}). Try again.")
-    text = next((b.text for b in reversed(reply.content) if b.type == "text"), "")
-    try:
-        return _finish(p, _parse(text), chunks)
-    except ValueError as e:
-        raise EngineError("Claude's script came back incomplete. Try again.") from e
-
-
-def write_basic(p: Project, spend=None, cancelled=None) -> Script:
-    """No AI: the text itself becomes the narration and the picture descriptions."""
-    n = scenes_for(p)
-    parts = split_text(p.idea, n)
-    words = re.findall(r"[^\W\d_][\w'’-]*", p.idea)
-    title = " ".join(words[:5]) or "Untitled"
-    title = title[0].upper() + title[1:]
-    shots = ["wide establishing shot", "medium shot", "close-up", "low angle", "over the shoulder", "distant view"]
-    return Script(title=title, scenes=[
-        ScriptScene(narration=t, visual=f"{shots[i % len(shots)]}: {t}", motion="slow push in, gentle movement",
-                    atmosphere=next((a for k, a in (("snow", "snow"), ("rain", "rain"), ("storm", "rain"),
-                                                    ("fire", "embers"), ("night", "fireflies")) if k in t.lower()),
-                                    "dust"))
-        for i, t in enumerate(parts)])
-
-
-WRITE = {"pollinations-text": write_pollinations, "claude": write_claude, "basic": write_basic}
-
-
-# ---------------------------------------------------------------- pictures
 
 def wait(seconds: float, cancelled) -> None:
     end = time.time() + seconds
@@ -362,25 +164,109 @@ def wait(seconds: float, cancelled) -> None:
         time.sleep(min(0.5, max(0.0, end - time.time())))
 
 
-def picture_prompt(p: Project, s: Scene) -> str:
-    cast = [f"{c.name}: {c.look}" for c in p.characters if c.name in s.characters]
-    parts = [catalog.STYLES[p.style][1], s.visual, *cast, "no text, no lettering"]
+def daily_limit(r: requests.Response) -> None:
+    """Pollinations' daily cap won't clear by waiting a few seconds, so stop at once."""
+    if r.status_code == 402 and "a day" in r.text:
+        hours = re.search(r"in (\d+ (?:hours?|minutes?))", r.text)
+        raise EngineError("The free Pollinations limit for today is used up on your network"
+                          + (f". It resets in {hours[1]}" if hours else ""))
+
+
+# ---------------------------------------------------------------- pictures
+
+def _labels(cast: list[Character]) -> dict[str, str]:
+    """What to call each character in a prompt. Models know what "the fox" is, but not who "Red" is."""
+    nouns = [(c.noun or "").strip().lower() for c in cast]
+    return {c.name: f"the {n}" if n and nouns.count(n) == 1 else c.name for c, n in zip(cast, nouns)}
+
+
+def _named(text: str, labels: dict[str, str]) -> str:
+    for name in sorted(labels, key=len, reverse=True):
+        text = re.sub(rf"\b{re.escape(name)}\b", lambda _: labels[name], text)
+    return text
+
+
+def _described(text: str, cast: list[Character], labels: dict[str, str]) -> str:
+    """Put each look right where its character is first mentioned. Word-only models blend characters
+    together when the descriptions are listed separately from what each one is doing."""
+    extra = []
+    for c in cast:
+        look = c.look.strip().rstrip(".")
+        look = look[0].lower() + look[1:] if look[:2] in ("A ", "An") else look
+        first = re.search(rf"\b{re.escape(c.name)}\b(?!['’]s)", text)
+        if first:
+            text = f"{text[:first.start()]}{look}{text[first.end():]}"
+        else:
+            extra.append(f"{labels[c.name].capitalize()} is {look}")
+    return ". ".join([_named(text, labels).strip().rstrip("."), *extra])
+
+
+def style_of(p: Project) -> str:
+    return ", ".join(x for x in (catalog.STYLES[p.style][1], p.look_notes.strip()) if x)
+
+
+def picture_prompt(p: Project, s: Scene, references: list[str] | None = None, note: str = "") -> str:
+    """The full brief for one picture. Every character's look is always spelled out."""
+    cast = p.cast(s)
+    labels = _labels(cast)
+    place = next((x for x in p.places if x.name.casefold() == s.place.casefold()), None) if s.place else None
+    # Text-only models may ignore the end of a long prompt, so the art style goes first.
+    parts = [*(references or []), f"Style: {style_of(p)}"]
+    shot = f"{s.shot.capitalize()}: " if s.shot else ""
+    if references:
+        parts += [f"{labels[c.name].capitalize()} is {c.look}" for c in cast]
+        parts.append(shot + _named(s.visual, labels))
+    else:
+        parts.append(shot + _described(s.visual, cast, labels))
+    if place:
+        parts.append(f"Setting: {place.look}")
+    if note.strip():
+        parts.append(f"Important: {_named(note, labels)}")
+    parts.append("No text, letters, borders or split panels")
     return ". ".join(x.strip().rstrip(".") for x in parts if x.strip()) + "."
+
+
+def portrait_prompt(p: Project, c: Character, note: str = "") -> str:
+    return (f"Character design portrait: {c.look}. One single figure, full body, three-quarter view, relaxed neutral pose, "
+            f"the whole figure in frame, plain pale background, even light. "
+            f"{'Important: ' + note.strip().rstrip('.') + '. ' if note.strip() else ''}Style: {style_of(p)}. No text or letters.")
+
+
+def references_for(p: Project, s: Scene, limit: int) -> tuple[list[Path], list[str]]:
+    """Reference pictures for a scene, each with a sentence saying what it is for."""
+    files, says = [], []
+    labels = _labels(p.cast(s))
+    for c in p.cast(s):
+        t = c.take("portrait")
+        if t and len(files) < limit:
+            files.append(p.dir / t.file)
+            says.append(f"Image {len(files)} is {labels[c.name]}: keep the same face, body shape, colors, markings and clothing")
+    if s.place and len(files) < limit:
+        for other in p.scenes:
+            t = other.take("image")
+            if other is s or not t or t.engine == "backdrop" or other.place.casefold() != s.place.casefold():
+                continue
+            files.append(p.dir / t.file)
+            says.append(f"Image {len(files)} is the same place earlier in the story: match its setting, colors and art style, "
+                        "but not its framing or poses")
+            break
+    if files:
+        says.insert(0, "Draw one completely new picture")
+    return files, says
 
 
 _pollinations_lock = threading.Lock()  # the free limit is per network, so go one at a time
 
 
-def image_pollinations(p: Project, s: Scene, dest: Path, seed: int, spend, cancelled, reference) -> None:
-    w, h = p.size
-    url = (f"https://image.pollinations.ai/prompt/{quote(picture_prompt(p, s)[:1500], safe='')}"
-           f"?width={w}&height={h}&seed={seed}")
+def _pollinations(prompt: str, size: tuple[int, int], dest: Path, seed: int, cancelled) -> None:
+    w, h = size
+    url = f"https://image.pollinations.ai/prompt/{quote(prompt, safe='')}?width={w}&height={h}&seed={seed}"
     while not _pollinations_lock.acquire(timeout=0.5):
         if cancelled():
             raise Cancelled
     try:
         last = ""
-        for _ in range(8):
+        for _ in range(12):
             if cancelled():
                 raise Cancelled
             try:
@@ -390,9 +276,9 @@ def image_pollinations(p: Project, s: Scene, dest: Path, seed: int, spend, cance
                 wait(5, cancelled)
                 continue
             if r.ok and r.headers.get("content-type", "").startswith("image/"):
-                media.save_picture(r.content, dest, p.size)
+                media.save_picture(r.content, dest, size)
                 return
-            _daily_limit(r)
+            daily_limit(r)
             last = f"HTTP {r.status_code}"
             hint = re.search(r"Retry after (\d+)s", r.text)
             wait(int(hint.group(1)) + 1 if hint else 10, cancelled)
@@ -401,41 +287,76 @@ def image_pollinations(p: Project, s: Scene, dest: Path, seed: int, spend, cance
         _pollinations_lock.release()
 
 
-def image_backdrop(p, s, dest, seed, spend, cancelled, reference) -> None:
-    from .backdrop import paint
-
-    paint(f"{s.visual} {s.narration}", p.size, seed).save(dest, quality=94)
-
-
-def image_fal(engine: str):
-    def run(p: Project, s: Scene, dest: Path, seed: int, spend, cancelled, reference: Path | None) -> None:
-        w, h = p.size
-        prompt = picture_prompt(p, s)
-        if engine == "nano-banana":
-            endpoint = "fal-ai/nano-banana"
-            payload = {"prompt": prompt, "aspect_ratio": "16:9" if w > h else "9:16", "output_format": "jpeg", "seed": seed}
-            if reference:
-                endpoint += "/edit"
-                payload["image_urls"] = [data_uri(reference)]
-                payload["prompt"] = ("Draw a completely new scene. Keep the characters' faces, clothing and the art style "
-                                     f"exactly as in the reference picture, with new framing and setting. {prompt}")
-        else:
-            endpoint = {"flux-schnell": "fal-ai/flux/schnell", "flux-2": "fal-ai/flux-2"}[engine]
-            payload = {"prompt": prompt, "image_size": {"width": w, "height": h}, "output_format": "jpeg", "seed": seed}
-        out = fal_paid(catalog.image_cost(engine), spend, endpoint, payload, cancelled, 240)
-        if not out.get("images"):
-            raise EngineError("fal.ai returned no picture.")
-        if any(out.get("has_nsfw_concepts") or []):
-            raise EngineError("The safety filter blanked this picture. Try rewording the scene.")
-        raw = dest.with_suffix(".raw")
-        download(out["images"][0]["url"], raw)
-        media.save_picture(raw.read_bytes(), dest, p.size)
-        raw.unlink()
-    return run
+def _fal_picture(engine: str, prompt: str, shape: str, size: tuple[int, int], files: list[Path], dest: Path, seed: int,
+                 spend, cancelled) -> None:
+    """shape is landscape, portrait or square; files are reference pictures."""
+    e = catalog.IMAGES[engine]
+    payload = {"prompt": prompt, "output_format": "jpeg"}
+    if e["size"] == "aspect":
+        payload["aspect_ratio"] = {"landscape": "16:9", "portrait": "9:16", "square": "1:1"}[shape]
+    elif e["size"] == "preset":
+        payload["image_size"] = {"landscape": "landscape_16_9", "portrait": "portrait_16_9", "square": "square_hd"}[shape]
+    else:
+        payload["image_size"] = {"landscape": {"width": 1280, "height": 720}, "portrait": {"width": 720, "height": 1280},
+                                 "square": {"width": 1024, "height": 1024}}[shape]
+    if e["seed"]:
+        payload["seed"] = seed
+    if files:
+        payload["image_urls"] = [data_uri(f) for f in files]
+    out = fal_paid(e["flat"], spend, e["edit"] if files else e["endpoint"], payload, cancelled, 240)
+    if not out.get("images"):
+        raise EngineError("fal.ai returned no picture.")
+    if any(out.get("has_nsfw_concepts") or []):
+        raise EngineError("The safety filter blanked this picture. Try rewording the scene.")
+    raw = dest.with_suffix(".raw")
+    download(out["images"][0]["url"], raw)
+    media.save_picture(raw.read_bytes(), dest, size)
+    raw.unlink()
 
 
-IMAGE = {"pollinations": image_pollinations, "backdrop": image_backdrop,
-         **{e: image_fal(e) for e in ("flux-schnell", "flux-2", "nano-banana")}}
+def picture(engine: str, p: Project, s: Scene, dest: Path, seed: int, spend, cancelled, note: str = "") -> None:
+    """Draw a scene. With a note and a capable engine, the current picture is corrected instead of redrawn."""
+    if engine == "backdrop":
+        from .backdrop import paint
+
+        paint(f"{s.visual} {s.narration}", p.size, seed).save(dest, quality=94)
+        return
+    refs = catalog.IMAGES[engine].get("refs", 0)
+    if engine == "pollinations":
+        _pollinations(picture_prompt(p, s, note=note)[:1800], p.size, dest, seed, cancelled)
+        return
+    files, says = references_for(p, s, refs) if refs else ([], [])
+    prompt = picture_prompt(p, s, says, note)
+    current = s.take("image")
+    if note.strip() and refs and current and current.engine != "backdrop":
+        cast = [(c, c.take("portrait")) for c in p.cast(s)]
+        cast = [(c, t) for c, t in cast if t][:refs - 1]
+        files = [p.dir / current.file, *(p.dir / t.file for _, t in cast)]
+        labels = _labels(p.cast(s))
+        who = " ".join(f"Image {i + 2} shows how {labels[c.name]} must look." for i, (c, _) in enumerate(cast))
+        prompt = (f"Change image 1 as follows: {_named(note, labels).strip().rstrip('.')}. Keep everything else in image 1 the "
+                  f"same: composition, setting, light and art style. {who} No text or letters.")
+    _fal_picture(engine, prompt, p.aspect, p.size, files, dest, seed, spend, cancelled)
+
+
+def portrait(engine: str, p: Project, c: Character, dest: Path, seed: int, spend, cancelled, note: str = "") -> None:
+    if engine == "backdrop":
+        raise EngineError("Built-in backdrops cannot draw characters. Pick another picture engine.")
+    size = (768, 768)
+    if engine == "pollinations":
+        _pollinations(portrait_prompt(p, c, note), size, dest, seed, cancelled)
+        return
+    current = c.take("portrait")
+    files, prompt = [], portrait_prompt(p, c, note)
+    if note.strip() and current and catalog.IMAGES[engine].get("refs"):
+        files = [p.dir / current.file]
+        prompt = f"Change image 1 as follows: {note.strip().rstrip('.')}. Keep everything else the same. No text or letters."
+    elif catalog.IMAGES[engine].get("refs"):  # draw the cast in one hand
+        other = next((x.take("portrait") for x in p.characters if x is not c and x.take("portrait")), None)
+        if other:
+            files = [p.dir / other.file]
+            prompt = "Use image 1 only to match the art style. Draw a different character. " + prompt
+    _fal_picture(engine, prompt, "square", (1024, 1024), files, dest, seed, spend, cancelled)
 
 
 # ---------------------------------------------------------------- clips
@@ -443,7 +364,14 @@ IMAGE = {"pollinations": image_pollinations, "backdrop": image_backdrop,
 def clip_fal(engine: str, p: Project, s: Scene, picture: Path, dest: Path, needed: float, spend, cancelled) -> float:
     e = catalog.VIDEO[engine]
     seconds = catalog.clip_length(engine, needed)
-    payload = {**e["args"], "prompt": f"{s.motion or 'Gentle natural movement'}. {s.visual}",
+    cast = p.cast(s)
+    labels = _labels(cast)
+    looks = " ".join(f"{labels[c.name].capitalize()} is {c.look.rstrip('.')}." for c in cast)
+    camera = catalog.CAMERAS.get(s.camera, "Slow steady camera").lower()
+    prompt = (f"{_named(s.motion or 'Gentle natural movement', labels).rstrip('.')}. Camera: {camera}. "
+              f"{_named(s.visual, labels).rstrip('.')}. {looks} Keep every character's face, body, colors and clothing exactly as "
+              f"in the first frame, and keep the art style. One continuous shot. Nobody speaks.")
+    payload = {**e["args"], "prompt": prompt,
                e["image"]: data_uri(picture), "duration": e["duration"](seconds)}
     if e["aspect"]:
         payload["aspect_ratio"] = "16:9" if p.aspect == "landscape" else "9:16"
@@ -465,40 +393,114 @@ _kokoro = None
 _kokoro_lock = threading.Lock()
 
 
+def fetch_model(url: str, name: str, digest: str) -> Path:
+    """Download a model once, and only accept the exact file we expect."""
+    folder = config.DATA / "models"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    if not path.exists():
+        fresh = folder / (name + ".new")
+        download(url, fresh)
+        if hashlib.sha256(fresh.read_bytes()).hexdigest() != digest:
+            fresh.unlink()
+            raise EngineError("A model download was damaged. Try again.")
+        fresh.replace(path)
+    return path
+
+
 def _load_kokoro():
     global _kokoro
     if _kokoro is None:
-        folder = config.DATA / "models"
-        folder.mkdir(parents=True, exist_ok=True)
-        for name, digest in KOKORO_FILES.items():
-            path = folder / name
-            if not path.exists():
-                fresh = folder / (name + ".new")
-                download(KOKORO_BASE + name, fresh)
-                if hashlib.sha256(fresh.read_bytes()).hexdigest() != digest:
-                    fresh.unlink()
-                    raise EngineError("The voice model download was damaged. Try again.")
-                fresh.replace(path)
+        files = [str(fetch_model(KOKORO_BASE + name, name, digest)) for name, digest in KOKORO_FILES.items()]
         from kokoro_onnx import Kokoro
 
-        _kokoro = Kokoro(*(str(folder / n) for n in KOKORO_FILES))
+        _kokoro = Kokoro(*files)
     return _kokoro
 
 
-def voice(engine: str, p: Project, s: Scene, dest: Path, spend, cancelled) -> float:
-    """Write narration as a wav and return its length. Silent scenes get reading time."""
-    text = s.narration.strip()
-    if engine == "silent" or not text:
-        return max(3.0, len(text) / catalog.CHARS_PER_SECOND + 0.5)
-    if engine == "kokoro":
-        with _kokoro_lock:
-            samples, rate = _load_kokoro().create(text, voice=p.narrator, speed=1.0,
-                                                  lang=catalog.NARRATORS["kokoro"][p.narrator][2])
-        media.write_wav(dest, media.resample(samples, rate))
-    else:
-        out = fal_paid(catalog.voice_cost(engine, text), spend, "fal-ai/elevenlabs/tts/multilingual-v2",
-                       {"text": text, "voice": p.narrator}, cancelled, 240)
-        raw = dest.with_suffix(".mp3")
-        download(out["audio"]["url"], raw)
-        media.write_wav(dest, media.read_audio(raw))
-    return len(media.read_wav(dest)) / media.RATE
+def lines(p: Project, text: str) -> list[tuple[Character | None, str]]:
+    """Split narration into spoken lines. A line starting "Ada: ..." is spoken by Ada."""
+    out = []
+    for row in text.splitlines():
+        row = row.strip()
+        if not row:
+            continue
+        name, colon, words = row.partition(":")
+        who = next((c for c in p.characters if c.name.casefold() == name.strip().casefold()), None) if colon else None
+        spoken = words.strip().strip('"“”').strip() if who else row
+        if spoken:
+            out.append((who, spoken))
+    return out
+
+
+def recording(p: Project, s: Scene) -> list[tuple[str, str]]:
+    """What a recording of this scene holds: each line and its voice. When this changes, the recording is out of date."""
+    return [(cast_voice(p, p.engines["voice"], who), words) for who, words in lines(p, s.narration)]
+
+
+def spoken(p: Project, text: str) -> str:
+    return " ".join(w for _, w in lines(p, text))
+
+
+def cast_voice(p: Project, engine: str, c: Character | None) -> str:
+    """The voice for a character: their own choice, or a fitting one nobody else has."""
+    voices = catalog.NARRATORS[engine]
+    if c is None:
+        return p.narrator
+    if c.voice in voices:
+        return c.voice
+    language = voices[p.narrator][1]
+    same = [v for v, t in voices.items() if t[1] == language and v != p.narrator]
+    taken = {x.voice for x in p.characters if x.voice}
+    for x in p.characters:
+        fits = [v for v in same if voices[v][3] == (x.kind or "man")]
+        pick = next((v for v in (*fits, *same) if v not in taken), (fits or same or [p.narrator])[0])
+        if x is c:
+            return pick
+        if not x.voice:
+            taken.add(pick)
+    return p.narrator
+
+
+def voice(engine: str, p: Project, s: Scene, dest: Path, spend, cancelled) -> tuple[float, list[tuple[float, float, str]]]:
+    """Record a scene as a wav. Returns its length and when each line is spoken."""
+    script = lines(p, s.narration)
+    if engine == "silent" or not script:  # leave time to read
+        at, segments = 0.0, []
+        for _, words in script:
+            d = max(1.2, len(words) / catalog.CHARS_PER_SECOND)
+            segments.append((round(at, 3), round(d, 3), words))
+            at += d
+        return max(3.0, at + 0.5), segments
+    parts, segments, at, bought = [], [], 0.0, []
+    for i, (who, words) in enumerate(script):
+        if cancelled():
+            raise Cancelled
+        name = cast_voice(p, engine, who)
+        if engine == "kokoro":
+            with _kokoro_lock:
+                samples, rate = _load_kokoro().create(words, voice=name, speed=p.voice_speed,
+                                                      lang=catalog.NARRATORS["kokoro"][name][2])
+            sound = media.resample(samples, rate)
+        else:
+            request = {"text": words, "voice": name, "speed": min(1.2, max(0.7, p.voice_speed))}
+            # Each paid line is kept until the whole scene is recorded, so a failure later on never buys it twice.
+            raw = p.dir / f"line-{s.id}-{i}-{hashlib.sha256(repr(request).encode()).hexdigest()[:16]}.mp3"
+            if not raw.exists():
+                out = fal_paid(catalog.voice_cost(engine, words), spend, "fal-ai/elevenlabs/tts/multilingual-v2",
+                               request, cancelled, 240)
+                download(out["audio"]["url"], raw)
+            bought.append(raw)
+            sound = media.read_audio(raw)
+        peak = float(np.abs(sound).max()) or 1.0
+        if i:
+            parts.append(np.zeros(int(0.28 * media.RATE), np.float32))
+            at += 0.28
+        parts.append(sound * (0.85 / peak))
+        length = len(sound) / media.RATE
+        segments.append((round(at, 3), round(length, 3), words))
+        at += length
+    media.write_wav(dest, np.concatenate(parts))
+    for raw in bought:
+        raw.unlink(missing_ok=True)
+    return at, segments

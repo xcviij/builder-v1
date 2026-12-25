@@ -7,30 +7,47 @@ from __future__ import annotations
 
 import math
 
-PRICES_CHECKED = "2026-12-23"
+PRICES_CHECKED = "2026-12-25"
 
 WRITERS = {
     "pollinations-text": {"label": "Pollinations writer", "tier": "free", "blurb": "Online, no account needed"},
     "basic": {"label": "Basic outline", "tier": "free", "blurb": "Offline. Splits up your own words; best for finished stories"},
-    "claude": {"label": "Claude Opus 5.6", "tier": "paid", "key": "anthropic", "flat": 0.08,
+    "claude": {"label": "Claude Opus 5.6", "tier": "paid", "key": "anthropic", "flat": 0.06, "per_scene": 0.012,
                "blurb": "Strongest storytelling and scene direction"},
 }
 
+# `refs` is how many reference pictures a model accepts. Models without it only read
+# words, so they can describe a character but never truly keep one the same.
 IMAGES = {
-    "pollinations": {"label": "Pollinations", "tier": "free",
-                     "blurb": "Real AI art. One picture every 45 seconds, small watermark"},
+    "pollinations": {"label": "Pollinations", "tier": "free", "minutes": 0.8,
+                     "blurb": "Real AI art. One picture every 45 seconds, small watermark. Characters vary a little, and two in one picture can blend"},
     "backdrop": {"label": "Built-in backdrops", "tier": "free",
                  "blurb": "Instant and offline. Painted scenery, no characters"},
-    "flux-schnell": {"label": "FLUX schnell", "tier": "paid", "key": "fal", "flat": 0.003, "blurb": "Quick and very cheap"},
-    "flux-2": {"label": "FLUX.2", "tier": "paid", "key": "fal", "flat": 0.012, "blurb": "Sharper detail"},
-    "nano-banana": {"label": "Nano Banana", "tier": "paid", "key": "fal", "flat": 0.0398,
-                    "blurb": "Keeps characters looking the same in every scene"},
+    "muse-2": {"label": "Muse Image 2", "tier": "paid", "key": "fal", "flat": 0.01, "refs": 10,
+               "endpoint": "meta/muse-image-2", "edit": "meta/muse-image-2/edit", "size": "preset", "seed": False,
+               "blurb": "Keeps characters the same, for about a cent a picture"},
+    "flux-3.1-fast": {"label": "FLUX 3.1 Fast", "tier": "paid", "key": "fal", "flat": 0.015, "refs": 10,
+                      "endpoint": "blackforestlabs/flux-3.1/fast/text-to-image",
+                      "edit": "blackforestlabs/flux-3.1/fast/edit-image", "size": "aspect", "seed": False,
+                      "blurb": "Keeps characters the same, with finer detail"},
+    "nano-banana": {"label": "Nano Banana", "tier": "paid", "key": "fal", "flat": 0.0398, "refs": 4,
+                    "endpoint": "fal-ai/nano-banana", "edit": "fal-ai/nano-banana/edit", "size": "aspect", "seed": True,
+                    "blurb": "Keeps characters the same and follows directions well"},
+    "nano-banana-2": {"label": "Nano Banana 2", "tier": "paid", "key": "fal", "flat": 0.08, "refs": 8,
+                      "endpoint": "fal-ai/nano-banana-2", "edit": "fal-ai/nano-banana-2/edit", "size": "aspect", "seed": True,
+                      "blurb": "Best at several characters in one scene"},
+    "flux-schnell": {"label": "FLUX schnell", "tier": "paid", "key": "fal", "flat": 0.003,
+                     "endpoint": "fal-ai/flux/schnell", "size": "pixels", "seed": True,
+                     "blurb": "Quick and very cheap. Characters are similar, not identical"},
+    "flux-2": {"label": "FLUX.2", "tier": "paid", "key": "fal", "flat": 0.012,
+               "endpoint": "fal-ai/flux-2", "size": "pixels", "seed": True,
+               "blurb": "Sharp detail. Characters are similar, not identical"},
 }
 
 # `args` are sent as-is; `image`/`duration` say how this model names and types them.
 VIDEO = {
-    "motion": {"label": "Camera moves", "tier": "free",
-               "blurb": "Pans, zooms, snow, rain and sparks over each picture. Made on this computer"},
+    "motion": {"label": "3D camera moves", "tier": "free", "minutes": 0.12,
+               "blurb": "Finds the depth in each picture and moves a camera through it, with snow, rain and sparks"},
     "mischief-2": {"label": "Mischief 2", "tier": "paid", "key": "fal", "per_second": 0.02,
                    "blurb": "Real AI motion at the lowest price",
                    "endpoint": "tbc/mischief/mischief-2/image-to-video", "lengths": [5, 10, 15],
@@ -64,24 +81,32 @@ VOICES = {
     "silent": {"label": "No narration", "tier": "free", "blurb": "Captions and music only"},
 }
 
-# voice id -> (label, language name, phonemizer code)
+# voice id -> (label, language name, phonemizer code, kind)
 NARRATORS = {
     "kokoro": {
-        "bm_george": ("George · British, warm", "English", "en-gb"),
-        "bf_emma": ("Emma · British, clear", "English", "en-gb"),
-        "bm_fable": ("Fable · British, storyteller", "English", "en-gb"),
-        "af_heart": ("Heart · American, gentle", "English", "en-us"),
-        "af_bella": ("Bella · American, bright", "English", "en-us"),
-        "am_michael": ("Michael · American, steady", "English", "en-us"),
-        "am_fenrir": ("Fenrir · American, deep", "English", "en-us"),
-        "ef_dora": ("Dora · Español", "Spanish", "es"),
-        "em_alex": ("Alex · Español", "Spanish", "es"),
-        "ff_siwis": ("Siwis · Français", "French", "fr-fr"),
-        "if_sara": ("Sara · Italiano", "Italian", "it"),
-        "pf_dora": ("Dora · Português", "Portuguese", "pt-br"),
+        "bm_george": ("George · British, warm", "English", "en-gb", "man"),
+        "bf_emma": ("Emma · British, clear", "English", "en-gb", "woman"),
+        "bm_fable": ("Fable · British, storyteller", "English", "en-gb", "man"),
+        "bf_isabella": ("Isabella · British, soft", "English", "en-gb", "woman"),
+        "bm_lewis": ("Lewis · British, deep", "English", "en-gb", "man"),
+        "af_heart": ("Heart · American, gentle", "English", "en-us", "woman"),
+        "af_bella": ("Bella · American, bright", "English", "en-us", "woman"),
+        "af_nicole": ("Nicole · American, hushed", "English", "en-us", "woman"),
+        "af_sky": ("Sky · American, young", "English", "en-us", "child"),
+        "am_michael": ("Michael · American, steady", "English", "en-us", "man"),
+        "am_fenrir": ("Fenrir · American, deep", "English", "en-us", "man"),
+        "am_puck": ("Puck · American, playful", "English", "en-us", "child"),
+        "ef_dora": ("Dora · Español", "Spanish", "es", "woman"),
+        "em_alex": ("Alex · Español", "Spanish", "es", "man"),
+        "ff_siwis": ("Siwis · Français", "French", "fr-fr", "woman"),
+        "if_sara": ("Sara · Italiano", "Italian", "it", "woman"),
+        "im_nicola": ("Nicola · Italiano", "Italian", "it", "man"),
+        "pf_dora": ("Dora · Português", "Portuguese", "pt-br", "woman"),
+        "pm_alex": ("Alex · Português", "Portuguese", "pt-br", "man"),
     },
-    "elevenlabs": {v: (v, "English", "en") for v in ("Rachel", "Aria", "Charlotte", "George", "Brian", "Daniel")},
-    "silent": {"none": ("Silent", "English", "en")},
+    "elevenlabs": {v: (v, "English", "en", k) for v, k in (
+        ("George", "man"), ("Rachel", "woman"), ("Aria", "woman"), ("Charlotte", "woman"), ("Brian", "man"), ("Daniel", "man"))},
+    "silent": {"none": ("Silent", "English", "en", "man")},
 }
 
 STYLES = {
@@ -96,24 +121,59 @@ STYLES = {
 }
 
 MODES = {
-    "free": {"label": "Free", "blurb": "AI pictures with camera moves. No account, no card",
+    "free": {"label": "Free", "blurb": "AI pictures with 3D camera moves. Characters vary a little. Best with one in each picture",
+             "resolution": 720, "review": False,
              "engines": {"writer": "pollinations-text", "image": "pollinations", "video": "motion", "voice": "kokoro"}},
-    "budget": {"label": "Budget", "blurb": "Every scene is real AI video, at the lowest price",
-               "engines": {"writer": "pollinations-text", "image": "flux-schnell", "video": "mischief-2", "voice": "kokoro"}},
-    "premium": {"label": "Premium", "blurb": "Consistent characters, best writing, best voices",
-                "engines": {"writer": "claude", "image": "nano-banana", "video": "kling-3-pro", "voice": "elevenlabs"}},
+    "starter": {"label": "Starter", "blurb": "Same characters in every scene, for a cent or so a picture. 3D camera moves",
+                "resolution": 720, "review": True,
+                "engines": {"writer": "pollinations-text", "image": "muse-2", "video": "motion", "voice": "kokoro"}},
+    "budget": {"label": "Budget", "blurb": "Same characters, and every scene is real AI video at the lowest price",
+               "resolution": 720, "review": True,
+               "engines": {"writer": "pollinations-text", "image": "muse-2", "video": "mischief-2", "voice": "kokoro"}},
+    "premium": {"label": "Premium", "blurb": "Best writing, characters, movement and voices, in Full HD",
+                "resolution": 1080, "review": True,
+                "engines": {"writer": "claude", "image": "nano-banana-2", "video": "kling-3-pro", "voice": "elevenlabs"}},
 }
 
 GROUPS = {"writer": WRITERS, "image": IMAGES, "video": VIDEO, "voice": VOICES}
-LENGTHS = {30: 6, 60: 11, 90: 16}  # seconds -> scenes
+
+# ---------------------------------------------------------------- story choices
+
+MIN_LENGTH, MAX_LENGTH = 15, 600
+PACES = {"calm": ("Calm", 8.5), "normal": ("Natural", 5.5), "quick": ("Quick", 4.0)}  # longest average scene, in seconds
+TONES = {"auto": "Let the story decide", "heartwarming": "Heartwarming", "funny": "Funny", "adventurous": "Adventurous",
+         "mysterious": "Mysterious", "scary": "Scary", "romantic": "Romantic", "sad": "Bittersweet", "epic": "Epic",
+         "informative": "Informative"}
+AUDIENCES = {"everyone": "Everyone", "young": "Young children", "teens": "Teens", "adults": "Adults"}
+VIEWS = {"narrator": "A storyteller", "hero": "The main character, as \"I\""}
+CAPTIONS = {"classic": "Classic", "bold": "Big and bold"}
+
+MOODS = ["calm", "adventurous", "mysterious", "joyful", "sad", "tense"]
+ATMOSPHERES = ["none", "snow", "rain", "dust", "embers", "fireflies"]
+AMBIENCES = ["none", "wind", "rain", "sea", "forest", "night", "fire", "city"]
+SHOTS = ["wide shot", "medium shot", "close-up", "extreme close-up", "low angle", "high angle", "over the shoulder", "silhouette"]
+CAMERAS = {"push_in": "Push in", "pull_out": "Pull out", "pan_left": "Move left", "pan_right": "Move right",
+           "rise": "Rise up", "sink": "Sink down", "orbit": "Drift around", "still": "Almost still"}
+
 CHARS_PER_SECOND = 15
+WORDS_PER_SECOND = 2.6
 PAUSE = 0.9  # quiet around each scene's narration
 OVERLAP = 0.6  # crossfade that a clip must also cover
+MAX_SCENES = 150
 
 
-def speech_seconds(length: int) -> float:
+def scene_count(length: int, pace: str) -> int:
+    return max(2, min(MAX_SCENES, math.ceil(length / PACES[pace][1] - 1e-9)))
+
+
+def speech_seconds(length: int, pace: str) -> float:
     """Narration time per scene for a film of this length."""
-    return length / LENGTHS[length] - PAUSE
+    return length / scene_count(length, pace) - PAUSE
+
+
+def writer_cost(engine: str, scenes: int) -> float:
+    w = WRITERS[engine]
+    return w.get("flat", 0.0) + w.get("per_scene", 0.0) * scenes
 
 
 def default_narrator(voice_engine: str) -> str:
@@ -149,15 +209,22 @@ def video_cost(engine: str, needed: float) -> float:
     return rate * clip_length(engine, needed) if rate else 0.0
 
 
-def estimate_new(engines: dict, length: int) -> dict:
+def minutes(engines: dict, scenes: int, seconds: float) -> float:
+    """A rough making time, so nobody is surprised by the free picture queue."""
+    clip = VIDEO[engines["video"]].get("minutes", 0.5)
+    picture = IMAGES[engines["image"]].get("minutes", 0.08)
+    return 0.7 + scenes * (picture + clip) + seconds / 60 * 0.7
+
+
+def estimate_new(engines: dict, scenes: int, scene_seconds: float) -> dict:
     """Price a film before it is written, as a likely cost and a spending limit."""
-    n = LENGTHS[length]
-    per_scene = length / n + OVERLAP
-    text = "x" * int(speech_seconds(length) * CHARS_PER_SECOND)
-    likely = WRITERS[engines["writer"]].get("flat", 0.0) + n * (
-        image_cost(engines["image"]) + video_cost(engines["video"], per_scene) + voice_cost(engines["voice"], text))
+    text = "x" * int(max(1.0, scene_seconds - PAUSE) * CHARS_PER_SECOND)
+    portraits = 2 * image_cost(engines["image"]) if IMAGES[engines["image"]].get("refs") else 0.0
+    likely = writer_cost(engines["writer"], scenes) + portraits + scenes * (
+        image_cost(engines["image"]) + video_cost(engines["video"], scene_seconds + OVERLAP) + voice_cost(engines["voice"], text))
     # Scenes can run long and step up to the next clip length, so leave headroom.
-    return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.6 * 10) / 10 if likely else 0.0}
+    return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.6 * 10) / 10 if likely else 0.0,
+            "minutes": round(minutes(engines, scenes, scenes * scene_seconds), 1)}
 
 
 def missing_keys(engines: dict) -> list[str]:
@@ -181,14 +248,19 @@ def public() -> dict:
             elif "per_char" in e:
                 item["price"] = f"${e['per_char'] * 1000:.2f} / 1,000 letters"
             elif "flat" in e:
-                item["price"] = f"${e['flat']:.3g}" + (" / picture" if group == "image" else " / story")
+                item["price"] = f"${e['flat']:.3g}" + (" / picture" if group == "image" else " and up / story")
+            if group == "image":
+                item["consistent"], item["cost"] = bool(e.get("refs")), e.get("flat", 0.0)
             groups[group][eid] = item
     return {
         "engines": groups,
         "modes": MODES,
         "styles": {k: v[0] for k, v in STYLES.items()},
         "narrators": {e: {v: t[0] for v, t in vs.items()} for e, vs in NARRATORS.items()},
-        "lengths": list(LENGTHS),
+        "length": [MIN_LENGTH, MAX_LENGTH],
+        "paces": {k: v[0] for k, v in PACES.items()},
+        "tones": TONES, "audiences": AUDIENCES, "views": VIEWS, "captions": CAPTIONS, "cameras": CAMERAS,
+        "moods": MOODS, "atmospheres": ATMOSPHERES, "ambiences": AMBIENCES, "shots": SHOTS,
         "keys": {k: {**{f: v[f] for f in ("label", "unlocks", "url")}, "ready": has_key(k)} for k, v in KEYS.items()},
         "prices_checked": PRICES_CHECKED,
     }

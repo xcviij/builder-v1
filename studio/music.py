@@ -77,3 +77,26 @@ def compose(mood: str, seconds: float, seed: int) -> np.ndarray:
     out[:fade_in] *= np.linspace(0, 1, fade_in)[:, None] ** 1.5
     out[n - fade_out:] *= np.linspace(1, 0, fade_out)[:, None] ** 1.5
     return out / max(1e-6, float(np.abs(out).max()))
+
+
+JOIN = 2.0
+
+
+def score(sections: list[tuple[str, float]], seed: int) -> np.ndarray:
+    """Music for a whole film. The mood changes with each chapter, melting into the next."""
+    merged: list[list] = []
+    for mood, seconds in sections:
+        if merged and merged[-1][0] == mood:
+            merged[-1][1] += seconds
+        else:
+            merged.append([mood, seconds])
+    total = int(sum(s for _, s in merged) * RATE)
+    out = np.zeros((total, 2), np.float32)
+    at = 0.0
+    for i, (mood, seconds) in enumerate(merged):
+        part = compose(mood, seconds + (JOIN if i < len(merged) - 1 else 0), seed + i)
+        start = int(at * RATE)
+        part = part[: total - start]
+        out[start:start + len(part)] += part
+        at += seconds
+    return out / max(1e-6, float(np.abs(out).max()))

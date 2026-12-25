@@ -66,6 +66,12 @@ select, input[type=text], input[type=password], .field textarea { width: 100%; p
 .film:hover .cover { outline: 3px solid var(--accent); }
 .recent { margin-top: 52px; }
 
+input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; margin: 0; display: block; }
+.ends { display: flex; justify-content: space-between; }
+output { font-variant-numeric: tabular-nums; }
+.wide { grid-column: 1 / -1; }
+button.small { padding: 5px 11px; }
+
 /* Film page */
 .head { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: end; margin-bottom: 16px; }
 .head h1 { font-size: clamp(1.6rem, 3.6vw, 2.3rem); }
@@ -97,6 +103,15 @@ select, input[type=text], input[type=password], .field textarea { width: 100%; p
 .take button { padding: 4px 10px; font-size: .875rem; justify-self: start; }
 .try { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
 .between { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px; align-items: center; }
+h3 { font-size: 1rem; margin: 0; }
+.people { display: flex; flex-wrap: wrap; gap: 14px; }
+.person { width: 118px; padding: 0; border: 0; background: none; text-align: left; display: grid; gap: 2px; border-radius: 9px; overflow-wrap: anywhere; }
+.face { display: grid; place-items: center; aspect-ratio: 1; border-radius: 9px; background: var(--line) center/cover; color: var(--soft); font-size: .85rem; margin-bottom: 4px; }
+.person[aria-expanded=true] .face { outline: 3px solid var(--accent); }
+.person-form { border-top: 1px solid var(--line); padding-top: 16px; }
+.checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.tight { margin-top: 0; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.field > .hint { color: var(--soft); font-size: .875rem; font-weight: 400; }
 .good { color: var(--good); font-weight: 650; }
 
 dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: inherit; width: min(560px, calc(100vw - 32px)); padding: 24px; }
