@@ -20,12 +20,12 @@ browser = pytest.mark.skipif(not render3d.ready(), reason="needs: python -m play
 PIP = HERO.replace("COLOR", "#c33")
 
 
-def ask_stage(program: str, at: float = 1.0, cast: str = PIP) -> object:
+def ask_stage(program: str, at: float = 1.0, cast: str = PIP, **more) -> object:
     """Runs `program` inside a scene at one moment. What it returns comes back here, carried by an error message."""
     direct = "function direct(k, s) { const P = s.actors.Pip; P.place(0, 0, 0); const V = k.THREE.Vector3\n%s }" % program.replace(
         "TELL", f"s.update(t => {{ if (t < {at} - .01) return; P.apply(t); throw Error('[[' + JSON.stringify(tell(t)) + ']]') }})")
     with pytest.raises(SceneError) as e:
-        stills(world=SET, cast={"Pip": {"code": cast, "height": 1.4}}, scene=direct, duration=4, times=[at - .03, at])
+        stills(world=SET, cast={"Pip": {"code": cast, "height": 1.4}}, scene=direct, duration=4, times=[at - .03, at], **more)
     found = re.search(r"\[\[(.*)\]\]", str(e.value))
     assert found, e.value
     return json.loads(found[1])
@@ -102,6 +102,30 @@ def test_a_patch_stays_on_the_coat_when_the_body_turns():
       P.root.updateMatrixWorld(true); const of = n => P.root.children.find(m => m.userData.part === n), all = m => [...Array(m.geometry.attributes.position.count).keys()].map(i => m.getVertexPosition(i, new V()).applyMatrix4(m.matrixWorld)), top = all(of('top'))
       return all(of('patch')).filter((_, i) => i % 40 === 0).reduce((far, p) => Math.max(far, top.reduce((d, q) => Math.min(d, q.distanceTo(p)), 9)), 0) }; TELL""", 1, coat)
     assert gap < .03, gap
+
+
+@browser
+@pytest.mark.parametrize("species", ["dog", "bear", "fox", "cat"])
+def test_a_happy_animal_keeps_its_eyes_free_and_its_mouth_clean(species):
+    animal = "function build(k) { return k.character(k.animal({ species: '%s' })) }" % species
+    seen = ask_stage("""P.feel(0, 'joy'); const tell = () => { P.root.updateMatrixWorld(true)
+      const e = P.def.face.eyes, at = [].concat(e.at), r = Math.max(...[].concat(e.size)), v = new V(), coat = P.root.children.filter(m => m.isSkinnedMesh && m.geometry.attributes.aFluff && m.userData.part !== 'face' && m.geometry.morphAttributes.position), face = P.root.children.find(m => m.userData.part === 'face')
+      let over = 0; for (const m of [face, coat[0]]) for (let i = 0; i < m.geometry.attributes.position.count; i++) { v.fromBufferAttribute(m.geometry.attributes.position, i); m.morphTargetInfluences.forEach((w, j) => v.addScaledVector(new V().fromBufferAttribute(m.geometry.morphAttributes.position[j], i), w)); if (Math.hypot(Math.abs(v.x) - Math.abs(at[0]), v.y - at[1]) < r * .55 && v.z > at[2] + r) over++ }
+      return [coat.length, coat.every(m => m.morphTargetInfluences.some(w => w > .1)), over] }; TELL""", 2, animal)
+    assert seen[0] == 5 and seen[1] and seen[2] == 0, seen
+
+
+@browser
+@pytest.mark.parametrize("design", ["film", "plush", "felt", "picture", "clay", "vinyl", "chibi", "lowpoly"])
+def test_people_get_the_face_and_the_hair_that_fit_the_design(design):
+    """A doll has round button eyes and no teeth. The hair of a toy is one closed shape, so it never looks torn."""
+    gran = "function build(k) { return k.character(k.person({ age: 'elder', hair: { style: 'bun', color: '#ddd' } })) }"
+    eyes, lids, teeth, torn = ask_stage("""P.feel(0, 'joy'); const tell = () => { let teeth = 0; P.root.traverse(m => { if (m.isMesh && m.userData.part === 'teeth' && m.morphTargetInfluences) teeth++ })
+      const g = P.root.children.find(m => m.userData.part === 'hair').geometry, I = g.index.array, seen = new Map(); for (let i = 0; i < I.length; i += 3) for (let j = 0; j < 3; j++) { const a = I[i + j], b = I[i + (j + 1) % 3], k = Math.min(a, b) + '_' + Math.max(a, b); seen.set(k, (seen.get(k) ?? 0) + 1) }
+      let open = 0; for (const n of seen.values()) if (n === 1) open++; const e = P.def.face.eyes; return [e.kind ?? 'eye', !!e.lids, teeth, open / seen.size] }; TELL""", 2, gran, design=design)
+    doll = design in ("plush", "felt", "picture")
+    assert (eyes == "dot", lids, teeth) == ((True, False, 0) if doll else (False, True, 1)), (eyes, lids, teeth)
+    assert torn > .01 if design == "film" else torn < .001, torn  # strands are thin open tubes
 
 
 @browser

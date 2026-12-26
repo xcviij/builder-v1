@@ -2,8 +2,8 @@
 import * as THREE from './three.module.js'
 import { design } from './designs.js'
 import { mat, sculptGeometry, sdf, prepare, clamp, mix, smooth, noise, rng, look, quality } from './kit.js'
-import { beard, groom } from './groom.js'
-import { SHAPES, addShapes, buildBrow, buildEyes, buildTeeth, mouthTint, planMouth, poseEye, sockets } from './face.js'
+import { beard, groom, wisps } from './groom.js'
+import { SHAPES, addShapes, buildBrow, buildEyes, buildTeeth, coords, mouthTint, planMouth, poseEye, sockets } from './face.js'
 
 const { Vector3: V3, Quaternion: Q, Matrix4: M4, Color } = THREE, rad = Math.PI / 180
 const PARENT = { hips: null, chest: 'hips', neck: 'chest', head: 'neck', jaw: 'head', armL: 'chest', foreL: 'armL', handL: 'foreL', armR: 'chest', foreR: 'armR', handR: 'foreR', legL: 'hips', shinL: 'legL', footL: 'shinL', legR: 'hips', shinR: 'legR', footR: 'shinR', earL: 'head', earR: 'head' }
@@ -37,6 +37,15 @@ export function character(d) {
 /** Patches, buttons, stitches, cords and straps: thin things on the trunk that belong to the cloth or fur under them. */
 const thin = x => x.shape === 'panel' || Math.max(x.r ?? 0, x.r0 ?? 0, x.r1 ?? 0, Array.isArray(x.size) ? Math.min(...x.size) : x.size ?? 0) < .014
 const sewn = p => { const list = p.parts.flat(9).filter(x => x && !x.op); return p.noFace && list.length && list.every(x => /^(chest|hips|neck|arm)/.test(x.bone) && thin(x)) }
+/** Folds a finely modelled head into flat panes. Eyes, nose and mouth keep their fine shape. */
+function panes(geo, head, eyes, mouth) {
+  const skull = head.filter(p => p.bone === 'head' && p.op === 'add'), lo = [0, 1, 2].map(i => Math.min(...skull.map(p => p.lo[i]))), hi = [0, 1, 2].map(i => Math.max(...skull.map(p => p.hi[i]))), mid = new V3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), far = Math.hypot(...hi.map((v, i) => v - lo[i])), ico = new THREE.IcosahedronGeometry(1, 3).attributes.position, faces = [], seen = new Map()
+  const reach = v => { const k = [v.x, v.y, v.z].map(q => q.toFixed(3)).join(); if (!seen.has(k)) { const p = mid.clone().addScaledVector(v, far); for (let i = 0; i < 40; i++) { const d = sdf(head, p.x, p.y, p.z); if (d < 1e-4) break; p.addScaledVector(v, -d * .9) } seen.set(k, p) } return seen.get(k) }
+  for (let i = 0; i < ico.count; i += 3) { const [a, b, c] = [0, 1, 2].map(j => new V3().fromBufferAttribute(ico, i + j).normalize()), m = a.clone().add(b).add(c).normalize(), n = new V3().subVectors(reach(b), reach(a)).cross(new V3().subVectors(reach(c), reach(a))).normalize(); faces.push([m, n, n.dot(reach(a).clone().sub(mid))]) }
+  const P = geo.attributes.position, p = new V3(), d = new V3(), nose = new V3(0, mouth ? mix(mouth.O.y, eyes[0]?.[0].y ?? mouth.O.y, .5) : mid.y, hi[2]), R = (hi[0] - lo[0]) * .1
+  for (let i = 0; i < P.count; i++) { p.fromBufferAttribute(P, i); d.copy(p).sub(mid); const r = d.length(); d.multiplyScalar(1 / r); let best = null, m = -2; for (const f of faces) { const q = f[0].dot(d); if (q > m) { m = q; best = f } } const flat = best[2] / Math.max(.2, best[1].dot(d)); if (Math.abs(flat - r) > r * .09) continue
+    let k = mouth ? smooth(mouth.W * 1.5, mouth.W * 2.5, p.distanceTo(mouth.O)) : 1; for (const [c, e] of eyes) k = Math.min(k, smooth(1.3, 1.9, p.distanceTo(c) / e)); k = Math.min(k, smooth(R, R * 1.8, p.distanceTo(nose))); const q = mid.clone().addScaledVector(d, mix(r, flat, k)); P.setXYZ(i, q.x, q.y, q.z) }
+}
 /** Bends a thin thing exactly like the surface under it, so that it never sinks in. A strap over the shoulder stays with the body when the arm goes up. */
 function follow(geo, covers, arms) {
   const size = .035, cells = new Map(), P = geo.attributes.position, cell = v => Math.floor(v / size), key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512
@@ -60,20 +69,21 @@ export class Actor {
     for (const p of def.pieces) if (!p.noFace && p.parts) this.headParts.push(...p.parts.flat(9).filter(x => x && x.op !== 'paint' && ['head', 'jaw', 'neck'].includes(x.bone)).map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })))
     const m0 = def.face.mouth?.jawOnly ? null : def.face.mouth, spot = m0?.at ?? [].concat(def.face.eyes?.at ?? [])[0]?.length ? (m0?.at ?? def.face.eyes.at[0]) : def.face.eyes?.at, home = spot && this.headParts.length ? def.pieces.filter(p => !p.noFace && p.parts?.flat(9).some(x => x?.bone === 'head')).map(p => [Math.abs(sdf(p.parts.flat(9).filter(x => x && x.op !== 'paint').map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })), ...spot)), p]).sort((a, b) => a[0] - b[0])[0]?.[1] : null
     const mouth = this.lips = home && m0 ? planMouth(m0, (x, y, f, e) => this.project(x, y, f, e), (x, y, z) => sdf(this.headParts, x, y, z)) : null
-    const ez = def.face.eyes, eyeZones = !ez ? [] : (Array.isArray(ez.at[0]) ? ez.at : [ez.at, [-ez.at[0], ez.at[1], ez.at[2]]]).map(q => [new V3(...q), Math.max(...[].concat(ez.size ?? .05))])
+    const ez = def.face.eyes, eyeZones = !ez ? [] : (Array.isArray(ez.at[0]) ? ez.at : [ez.at, [-ez.at[0], ez.at[1], ez.at[2]]]).map(q => [new V3(...q), Math.max(...[].concat(ez.size ?? .05))]), cheekZones = ez?.lids ? eyeZones : eyeZones.map(([c, r]) => [c, r * 1.3, .4]) // [middle, size, how much the distance in front counts]
     for (const p of def.pieces) {
-      if (p.groom || p.beard) { // hair made of strands
-        const c = { ...p.setup, bones: index, detail: quality.hair / (design.yarn ?? 1), solid: !!design.mats?.hair }, { geo, per } = p.groom ? groom(p.groom, c) : beard(p.beard, c), moves = p.beard && mouth && addShapes(geo, mouth, [], false, per), m = new THREE.SkinnedMesh(geo, mat('#ffffff', 'strand', { ...p, actor: 1, vertexColors: true }))
+      if (p.groom || p.beard || p.wisps) { // hair made of strands
+        const c = { ...p.setup, bones: index, detail: quality.hair / (design.yarn ?? 1), solid: !!design.mats?.hair }, { geo, per } = p.groom ? groom(p.groom, c) : p.wisps ? wisps(p.wisps, c) : beard(p.beard, c), moves = p.beard && mouth && addShapes(geo, mouth, [], false, per), m = new THREE.SkinnedMesh(geo, mat('#ffffff', 'strand', { ...p, actor: 1, vertexColors: true }))
         m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = p.name ?? 'hair'; this.root.add(m); geo.computeBoundingBox(); this.box.union(geo.boundingBox); if (moves) { m.updateMorphTargets(); this.faces.push(m) } continue
       }
       const here = p === home && (mouth || def.face.eyes), W = mouth?.W
-      const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null
+      const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => eyeZones.some(([c, r]) => Math.hypot(x - c.x, y - c.y, z - c.z) < r * 1.3) ? 1 : sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null
       const { geo, paints } = sculptGeometry(here ? [p.parts, sockets(def.face.eyes), mouth?.parts ?? []] : p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index, focus: here ? [...(mouth ? [{ at: mouth.O.toArray(), r: W * 1.9, cell: W * .075 }] : []), ...(def.face.eyes?.lids ? eyeZones.map(([q, r]) => ({ at: [q.x, q.y, q.z + r * .35], r: r * 1.12, cell: r * .085 })) : [])] : [], tint: color })
       if (sewn(p)) follow(geo, covers, new Set(names.flatMap((n, i) => /^(arm|fore|hand|wing)/.test(n) ? [i] : []))); else covers.push(geo)
-      const moves = mouth && p.parts.flat(9).some(x => x?.bone === 'head') && addShapes(geo, mouth, eyeZones, ['nose', 'horns', 'glasses'].includes(p.name))
+      if (here && design.facets) panes(geo, this.headParts, eyeZones, mouth)
+      const moves = mouth && p.parts.flat(9).some(x => x?.bone === 'head') && addShapes(geo, mouth, cheekZones, ['nose', 'horns', 'glasses'].includes(p.name))
       if (here && eyeZones.length) { const P = geo.attributes.position, A = new Float32Array(P.count), q = new V3(); for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); for (const [c, r] of eyeZones) A[i] = Math.max(A[i], smooth(1.45, 1.1, q.distanceTo(c) / r)) } geo.setAttribute('aCalm', new THREE.BufferAttribute(A, 1)) }
       if (here && mouth) { // the inside of the mouth is wet, and never takes the colors painted on the face
-        const P = geo.attributes.position, deep = new Uint8Array(P.count), q = new V3(), skin = [], wet = [], I = geo.index.array; for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); if (q.distanceTo(mouth.O) < W * 3.2 && q.clone().sub(mouth.O).dot(mouth.dir) < W * .3) deep[i] = sdf(this.headParts, q.x, q.y, q.z) < -W * .11 && Math.abs(q.clone().sub(mouth.O).dot(mouth.up)) < mouth.tall * 1.4 && Math.abs(q.x - mouth.O.x) < W * 1.1 ? 1 : 0 }
+        const P = geo.attributes.position, deep = new Uint8Array(P.count), q = new V3(), skin = [], wet = [], I = geo.index.array; for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); if (q.distanceTo(mouth.O) < W * 3.2 && q.clone().sub(mouth.O).dot(mouth.dir) < W * .3) deep[i] = sdf(this.headParts, q.x, q.y, q.z) < -W * .11 && Math.abs(q.clone().sub(mouth.O).dot(mouth.up)) < mouth.tall * 1.4 && Math.abs(q.x - mouth.O.x) < W * 1.1 && !eyeZones.some(([c, r]) => q.distanceTo(c) < r * 1.3) ? 1 : 0 }
         for (let i = 0; i < I.length; i += 3) (deep[I[i]] && deep[I[i + 1]] && deep[I[i + 2]] ? wet : skin).push(I[i], I[i + 1], I[i + 2])
         if (wet.length) { geo.setIndex(skin); const g = new THREE.BufferGeometry(); Object.assign(g.attributes, geo.attributes); g.morphAttributes = geo.morphAttributes; g.morphTargetsRelative = true; g.setIndex(wet); const x = new THREE.SkinnedMesh(g, mat('#ffffff', 'wet', { vertexColors: true, rough: .4 })); x.bind(skeleton, new M4()); x.frustumCulled = false; x.receiveShadow = true; x.userData.part = 'mouth'; x.updateMorphTargets(); this.root.add(x); this.faces.push(x) }
       }
@@ -83,8 +93,8 @@ export class Actor {
       const over = fluff ? def.pieces.filter(q => q !== p && q.parts && q.noFace && !['fur', 'wool', 'feather', 'hair'].includes(q.mat)).flatMap(q => q.parts.flat(9).filter(x => x && !x.op).map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? q.blend ?? .04) }))) : []
       const coat = fluff && sculptGeometry(p.parts, { blend: p.blend ?? .04, detail: (p.detail ?? 1) * .5, bones: index, tint: p.tint }).geo // fur hides a coarser shape, which draws much faster
       if (fluff) { geo.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(geo.attributes.position, def.face, over), 1)); m.userData.fluff = [pile ? 'plush' : p.mat, fluff, pile ? .5 : p.comb ?? 1, p.dense ?? 1] }
-      if (coat) coat.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(coat.attributes.position, def.face, over), 1))
-      if (coat) for (let i = 1; i <= 5; i++) { const f = new THREE.SkinnedMesh(coat, mat('#ffffff', p.mat, { ...p, actor: 1, vertexColors: true, paints, shell: i / 5, fluff: fluff * this.box.union(geo.boundingBox ?? (geo.computeBoundingBox(), geo.boundingBox)).max.y, bump: 0 })); f.bind(skeleton, new M4()); f.receiveShadow = true; f.frustumCulled = false; this.root.add(f) }
+      if (coat) coat.setAttribute('aFluff', new THREE.BufferAttribute(this.bare(coat.attributes.position, def.face, over), 1)); const sways = coat && moves && addShapes(coat, mouth, cheekZones) // the coat opens with the mouth
+      if (coat) for (let i = 1; i <= 5; i++) { const f = new THREE.SkinnedMesh(coat, mat('#ffffff', p.mat, { ...p, actor: 1, vertexColors: true, paints, shell: i / 5, fluff: fluff * this.box.union(geo.boundingBox ?? (geo.computeBoundingBox(), geo.boundingBox)).max.y, bump: 0 })); f.bind(skeleton, new M4()); f.receiveShadow = true; f.frustumCulled = false; this.root.add(f); if (sways) { f.updateMorphTargets(); this.faces.push(f) } }
       geo.computeBoundingBox(); this.box.union(geo.boundingBox)
     }
     this.height = this.box.max.y; this.length = Math.max(this.box.max.z - this.box.min.z, this.box.max.x - this.box.min.x)
@@ -100,8 +110,10 @@ export class Actor {
   bare(pos, f, over = []) {
     const out = new Float32Array(pos.count).fill(1), near = [], e = f.eyes, m = f.mouth, p = new V3()
     if (e) { const r = [].concat(e.size ?? .05); for (const a of Array.isArray(e.at[0]) ? e.at : [e.at, [-e.at[0], e.at[1], e.at[2]]]) near.push([new V3(...a), Math.max(...r) * 1.05, Math.max(...r) * 1.8]) }
-    if (m) for (const u of [-.4, 0, .4]) near.push([new V3(m.at[0] + u * (m.width ?? .1), m.at[1], m.at[2]), (m.width ?? .1) * .42, (m.width ?? .1) * 1.25])
-    for (let i = 0; i < out.length; i++) { p.fromBufferAttribute(pos, i); for (const [c, a, b] of near) out[i] = Math.min(out[i], smooth(a, b, p.distanceTo(c))); if (over.length && out[i]) { const by = over.filter(q => p.x > q.lo[0] - .05 && p.x < q.hi[0] + .05 && p.y > q.lo[1] - .05 && p.y < q.hi[1] + .05 && p.z > q.lo[2] - .05 && p.z < q.hi[2] + .05); if (by.length) out[i] *= smooth(.006, .034, sdf(by, p.x, p.y, p.z)) } }
+    if (m) for (const u of [-.4, 0, .4]) near.push([new V3(m.at[0] + u * (m.width ?? .1), m.at[1], m.at[2]), (m.width ?? .1) * .34, (m.width ?? .1) * .9])
+    for (let i = 0; i < out.length; i++) { p.fromBufferAttribute(pos, i); for (const [c, a, b] of near) out[i] = Math.min(out[i], smooth(a, b, p.distanceTo(c))); if (m && out[i] < .3) { const w = m.width ?? .1, [a, b, d] = this.lips ? coords(this.lips, p) : [9, 9, 9], lip = Math.hypot(Math.max(0, Math.abs(a) - 1), b, Math.max(0, -d - 1)); if (!near.slice(0, -3).some(([c, a]) => p.distanceTo(c) < a * 1.12)) out[i] = Math.max(out[i], .3 * smooth(.3, .62, lip) * smooth(-w * .1, -w * .03, sdf(this.headParts, p.x, p.y, p.z))) } /* but never inside the mouth */
+      if (e && f.brows && f.brows.gap) { const s = [].concat(e.size ?? .05), at = Array.isArray(e.at[0]) ? e.at[0] : e.at, dx = Math.abs(Math.abs(p.x) - Math.abs(at[0])) / (s[0] * (f.brows.width ?? 1.15) * 1.25), dy = Math.abs(p.y - at[1] - (s[1] ?? s[0]) * f.brows.gap) / ((s[1] ?? s[0]) * .34); if (p.z > 0) out[i] = Math.min(out[i], mix(.25, 1, smooth(.75, 1.15, Math.hypot(dx, dy)))) } /* the coat is short under the brows, so that they lie close */
+      if (over.length && out[i]) { const by = over.filter(q => p.x > q.lo[0] - .05 && p.x < q.hi[0] + .05 && p.y > q.lo[1] - .05 && p.y < q.hi[1] + .05 && p.z > q.lo[2] - .05 && p.z < q.hi[2] + .05); if (by.length) out[i] *= smooth(.006, .034, sdf(by, p.x, p.y, p.z)) } }
     return out
   }
   project(x, y, f, eps) {
@@ -119,18 +131,22 @@ export class Actor {
       at.forEach((p, i) => {
         const side = p[0] < 0 ? -1 : 1
         if (f.brows !== false) {
-          const b = f.brows ?? {}, full = u => u < -.6 ? mix(.7, 1, (u + 1) / .4) : mix(1, .22, smooth(-.3, 1, u)), w = s[0] * (b.width ?? 1.15), th = s[1] * (b.size ?? .2), group = new THREE.Group(), geo = buildBrow(b, w, th)
+          const b = f.brows ?? {}, full = u => u < -.6 ? mix(.7, 1, (u + 1) / .4) : mix(1, .22, smooth(-.3, 1, u)), w = s[0] * (b.width ?? 1.15), th = s[1] * (b.size ?? .2), group = new THREE.Group(), moulded = !!design.mats?.hair, geo = buildBrow(b, w, th, moulded)
           if (side < 0) { geo.scale(-1, 1, 1); const I = geo.index.array; for (let i = 0; i < I.length; i += 3) [I[i], I[i + 1]] = [I[i + 1], I[i]]; geo.computeVertexNormals() }
-          group.add(new THREE.Mesh(geo, mat('#ffffff', 'strand', { vertexColors: true }))); group.userData = { side, base: null }
+          group.add(new THREE.Mesh(geo, mat('#ffffff', 'strand', { actor: 1, vertexColors: true }))); group.userData = { side, base: null }
           const c = new V3(p[0], p[1] + s[1] * (b.gap ?? 1.35), p[2]), q = this.project(0, 0, { ...frame, at: c, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) }, th * .35)
-          put(group, q); group.rotation.y = side * ((e.turn ?? 0) + 12) * rad; Object.assign(group.userData, { c, H, th, raise: b.raise, room: b.room ?? 1, size: s[1], frame: { ...frame, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) } }); group.children[0].castShadow = false; this.brows.push(group)
+          put(group, q); group.rotation.y = side * ((e.turn ?? 0) + 12) * rad
+          { const A = geo.attributes.position, tf = side * (e.turn ?? 0) * rad, fr = { ...frame, at: c, dir: new V3(Math.sin(tf), 0, Math.cos(tf)) }, ry = group.rotation.y, v = new V3(), up = new V3(0, 1, 0), base = this.project(0, 0, fr, 0); fr.right = new V3(Math.cos(tf), 0, -Math.sin(tf))
+            for (let i = 0, n = moulded ? 1 : 3; i < A.count; i += n) { v.set(0, 0, 0); for (let j = 0; j < n; j++) v.add(new V3().fromBufferAttribute(A, i + j)); v.multiplyScalar(1 / n); if (moulded) v.z = -.17 * v.x * v.x / w; v.applyAxisAngle(up, ry);  const a = v.dot(fr.right), hit = this.project(a, v.y, fr, 0), gap = clamp(hit.sub(base).dot(fr.dir) - v.dot(fr.dir) + th * (moulded ? .12 : .26), -s[0] * 1.1, s[0] * .35), d = fr.dir.clone().multiplyScalar(gap).applyAxisAngle(up, -ry); for (let j = 0; j < n; j++) A.setXYZ(i + j, A.getX(i + j) + d.x, A.getY(i + j), A.getZ(i + j) + d.z) } if (moulded) geo.computeVertexNormals() }
+           Object.assign(group.userData, { c, H, th, raise: b.raise, room: b.room ?? 1, size: s[1], frame: { ...frame, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) } }); group.children[0].castShadow = false; this.brows.push(group)
         }
       })
     }
     const m = f.mouth
     if (m) {
       this.mouth = { at: this.lips?.O ?? new V3(...m.at), H }
-      if (this.lips) { const [up, low] = buildTeeth(m, this.lips), back = this.lips.O.clone().addScaledVector(this.lips.dir, -this.lips.W * 2.4); this.jaw = new THREE.Group(); this.jaw.position.copy(back).sub(H); low.position.copy(back).negate(); this.jaw.add(low); up.position.copy(H).negate(); head.add(up, this.jaw) }
+      if (this.lips) { const [up, low] = buildTeeth(m, this.lips), back = this.lips.O.clone().addScaledVector(this.lips.dir, -this.lips.W * 2.4); this.jaw = new THREE.Group(); this.jaw.position.copy(back).sub(H); low.position.copy(back).negate(); this.jaw.add(low); up.traverse(x => { if (x.isMesh && addShapes(x.geometry, this.lips, [], true)) { x.updateMorphTargets(); this.faces.push(x) } }); // the upper teeth stay behind the lip when it smiles
+        up.position.copy(H).negate(); head.add(up, this.jaw) }
     }
   }
 
@@ -292,7 +308,7 @@ export class Actor {
   expression(t, c, talk, M) {
     const j = Math.floor(t / 2.7 + this.seed * .37), f = (t / 2.7 + this.seed * .37 - j) * 2.7, at = .4 + 1.6 * noise(j * 5.7, this.seed), lid = q => q < -.067 ? 0 : q < 0 ? smooth(-.067, 0, q) : q < .04 ? 1 : 1 - smooth(.04, .19, q), bl = lid(f - at), twice = noise(j * 9.1, 3) > .7 ? lid(f - at - .34) : 0, rest = t > this.stage.T - .8 || this.events.mood.some(([m]) => t > m - .1 && t < m + .7), shut = this.stage.calm || rest ? c.blink : clamp(Math.max(bl, twice, c.blink))
     const merry = c.merry ?? 0
-    for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.2, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.06, shut), M[1] * (M[1] < 0 ? .5 : .3) * (1 - shut * .7)) }
+    for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.2, shut), mix(-(e.userData.rest - M[3] * e.userData.smile) + merry * 1.95, merry > .5 ? 1 : -.06, shut), M[1] * (M[1] < 0 ? .5 : .3) * (1 - shut * .7)) }
     const tilt = M[1] > .3 ? M[1] : M[1] - clamp((this.down ?? 0) - .1, 0, .45) * .9 // seen from above, level brows would look angry
     for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, tilt) * size * .22, (M[0] * .5 * (M[0] > 0 ? b.userData.room : 1) - Math.max(0, tilt) * .3 + talk * .12) * size, 0)) }, th * .35 + (b.userData.raise ?? 0))).sub(H); b.rotation.z = side * tilt * 26 * rad }
     let blow = 0; for (const [a, b] of this.events.breath) blow = Math.max(blow, smooth(a - .2, a, t) * smooth(b + .25, b, t))

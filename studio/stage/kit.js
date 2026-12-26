@@ -69,7 +69,7 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
   const m = toon ? new THREE.MeshToonMaterial({ ...p, gradientMap: ramp(look.toon) })
     : rough >= .9 && !look.clay && o.rough === undefined ? new THREE.MeshLambertMaterial(p) // matte things need no reflections
     : new THREE.MeshStandardMaterial({ ...p, roughness: (kind === was ? o.rough : undefined) ?? (look.clay ? Math.max(.62, rough * .8) : rough), metalness: look.clay ? 0 : metal })
-  const soft = !!o.actor && (['skin', 'fur', 'eye', 'iris', 'wet', 'plush', 'felt', 'putty', 'vinyl'].includes(kind) || ['skin', 'fur', 'feather', 'scale'].includes(was))
+  const soft = !!o.actor && (['skin', 'fur', 'eye', 'iris', 'wet', 'plush', 'felt', 'putty', 'vinyl', 'paint', 'facet'].includes(kind) || ['skin', 'fur', 'feather', 'scale'].includes(was))
   const calm = was === 'skin' && !!o.actor // no edge light on the rim of an eye, or it looks like a pair of glasses
   const puff = alpha < .5 && kind !== 'glass' && kind !== 'cornea' // smoke, steam and mist have soft edges
   const paints = (o.paints ?? []).slice(0, 16), amount = toon ? .3 : 1
@@ -105,9 +105,10 @@ diffuseColor.rgb*=1.+(grain-.5)*2.*uVary;${o.shell ? 'diffuseColor.rgb*=.72+.42*
 if(uBump>0.){vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);${rough < .8 || kind === 'knit' ? 'vec3 q1=q+dFdx(q),q2=q+dFdy(q);float hx=gr(q1)-grain,hy=gr(q2)-grain;' : 'float hx=dFdx(grain),hy=dFdy(grain);'}
 vec3 r1=cross(dy,normal),r2=cross(normal,dx);float det=dot(dx,r1);normal=normalize(abs(det)*normal-sign(det)*(hx*r1+hy*r2)*uBump*far*.25/uSize*2.+normal*1e-7);if(!(dot(normal,normal)>.5))normal=normalize(vPlain);}`)
       .replace('#include <lights_fragment_begin>', soft ? THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow = directionalLightShadows[ i ];', `directionalLightShadow = directionalLightShadows[ i ];directionalLightShadow.shadowIntensity*=${kind === 'fur' ? '.82' : was === 'skin' ? '.5' : '.62'};`) : '#include <lights_fragment_begin>') // light passes into skin, so a nose never throws a black shadow on a face
-      .replace('#include <lights_physical_pars_fragment>', was === 'skin' && kind === 'skin' ? THREE.ShaderChunk.lights_physical_pars_fragment.replace(/reflectedLight\.directDiffuse \+= irradiance \*/, 'reflectedLight.directDiffuse += saturate((dot(geometryNormal,directLight.direction)+vec3(.5,.3,.24))/vec3(1.5,1.3,1.24)) * directLight.color *') : '#include <lights_physical_pars_fragment>') // living skin: light wanders round the edge of a shadow, the red part furthest
+      .replace(/#include <lights_(physical|lambert)_pars_fragment>/, (all, model) => was === 'skin' && o.actor ? THREE.ShaderChunk[`lights_${model}_pars_fragment`].replace(/reflectedLight\.directDiffuse \+= irradiance \*/, `reflectedLight.directDiffuse += saturate((dot(geometryNormal,directLight.direction)+${kind === 'skin' ? 'vec3(.5,.3,.24))/vec3(1.5,1.3,1.24)' : 'vec3(.46,.4,.37))/vec3(1.46,1.4,1.37)'}) * directLight.color *`) : all) // skin, and what a toy has for skin: light wanders round the edge of a shadow, the red part furthest
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + (kind === 'strand' ? '\nreflectedLight.indirectSpecular*=.22;reflectedLight.directSpecular*=.5;' : '')) // thousands of tiny mirrors would turn dark hair grey
       .replace('#include <opaque_fragment>', `float fr=pow(1.-saturate(dot(normalize(vViewPosition),${kind === 'facet' ? 'normal' : 'normalize(vPlain)'}*(gl_FrontFacing?1.:-1.))),3.);
-${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP${calm ? '*(1.-vCalm)' : ''};${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,clamp(uLids-.17,-.05,.36));outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
+${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6${kind === 'strand' ? '*min(1.,.12+2.4*dot(diffuseColor.rgb,vec3(.3,.59,.11)))' : ''}+diffuseColor.rgb*.8)*fr*uRim*uRimP${calm ? '*(1.-vCalm)' : ''};${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,clamp(uLids-.17,-.05,.36));outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
 ${puff ? 'float face=abs(dot(normalize(vViewPosition),normalize(vPlain)));diffuseColor.a*=face*face*1.5;' : ''}
 #include <opaque_fragment>`)
   }
@@ -222,6 +223,10 @@ export function sculptGeometry(list, { blend = .04, detail = 1, bones, focus = [
     }
   }
   if (!pos.length) throw Error('sculpt: the shape is empty, or too thin to see')
+  if (design.facets && !focus.length) for (let pass = 0; pass < 2; pass++) { // even facets look folded, uneven ones look broken
+    const n = pos.length / 3, sum = new Float32Array(n * 3), deg = new Uint16Array(n); for (let i = 0; i < idx.length; i += 3) for (let j = 0; j < 3; j++) { const a = idx[i + j], b = idx[i + (j + 1) % 3]; for (let k = 0; k < 3; k++) { sum[a * 3 + k] += pos[b * 3 + k]; sum[b * 3 + k] += pos[a * 3 + k] } deg[a]++; deg[b]++ }
+    for (let i = 0; i < n; i++) if (deg[i]) for (let k = 0; k < 3; k++) pos[i * 3 + k] = mix(pos[i * 3 + k], sum[i * 3 + k] / deg[i], .5)
+  }
   const where = new Uint32Array(pos.length / 3); for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { const v = id[x + nx * (y + ny * z)]; if (v >= 0) where[v] = (x / B | 0) + bx * ((y / B | 0) + by * (z / B | 0)) }
   const lists = close.map(l => [l, l.filter(p => p.op === 'add'), l.filter(p => p.mouth)])
   const N = pos.length / 3, nor = new Float32Array(N * 3), col = new Float32Array(N * 3), si = new Uint16Array(N * 4), sw = new Float32Array(N * 4), tone = new Color()
