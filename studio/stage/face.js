@@ -15,7 +15,7 @@ const grid = (nu, nv, f, color, flip) => {
   for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; flip ? idx.push(a, a + 1, b, b, a + 1, b + 1) : idx.push(a, b, a + 1, b, b + 1, a + 1) }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); if (color) g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(idx); g.computeVertexNormals(); return g
 }
-const mesh = (g, m, part) => { const x = new THREE.Mesh(g, m); x.userData.part = part; x.castShadow = part === 'lid'; x.receiveShadow = part !== 'cornea'; x.frustumCulled = false; return x }
+const mesh = (g, m, part) => { const x = new THREE.Mesh(g, m); x.userData.part = part; if (part === 'lid') g.setAttribute('aCalm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(1), 1)); x.castShadow = part === 'lid'; x.receiveShadow = part !== 'cornea'; x.frustumCulled = false; return x }
 
 /** One eye, built looking along +z with radius 1. */
 function eyeball(e, side) {
@@ -25,7 +25,7 @@ function eyeball(e, side) {
   const at = (a, t, k = 1) => [Math.sin(a) * Math.cos(t) * k, Math.sin(a) * Math.sin(t) * k, Math.cos(a) * k], pink = new Color('#e9b3a4')
   g.add(mesh(grid(72, 30, (u, v) => at(mix(R * .985, Math.PI, v ** 1.4), u * 6.2832), (u, v, c) => { const a = mix(R * .985, Math.PI, v ** 1.4); c.copy(white).multiplyScalar(mix(1, .86, smooth(.2, 1, Math.sin(a) * Math.sin(u * 6.2832)))).lerp(iris, .6 * smooth(R + .09, R, a)).lerp(pink, .4 * smooth(1.05, 1.55, a)) }, true), mat('#ffffff', 'eye', { vertexColors: true, rough: .16 }), 'eye'))
   // The iris is a shallow bowl behind the cornea, darker at its rim and brighter where light gathers at the bottom.
-  const depth = a => Math.cos(R) * .985 - .13 * (1 - (a / R) ** 2)
+  const depth = a => mix(Math.cos(R), Math.cos(a), .42) * .975 - .07 * (1 - (a / R) ** 2) // it still bulges a little, so that it can be seen from the side
   g.add(mesh(grid(96, 26, (u, v) => { const a = v * R, s = Math.sin(a) * .99; return [Math.cos(u * 6.2832) * s, Math.sin(u * 6.2832) * s, depth(a)] }, (u, v, c) => {
     const t = u * 6.2832, x = Math.cos(t) * v, y = Math.sin(t) * v, p = Math.hypot(x / slit, y), k = rays[Math.floor(u * 89.99)] * .6 + .4 * rays[Math.floor(u * 44.99)]
     // Dark at the top where the lid shades it, a glowing crescent below, soft rays, and a dark ring around the edge.
@@ -41,8 +41,9 @@ function lid(e, up, lashes) {
   g.add(mesh(grid(40, 26, (u, v) => {
     const x = Math.sin((u * 2 - 1) * Math.PI / 2), c = Math.sqrt(Math.max(0, 1 - x * x)), k = v * 26
     let phi, r; if (k < rim) { const t = k / rim * Math.PI; phi = -Math.sin(t) * .05; r = LID + thick * (.5 - .5 * Math.cos(t)) - .015 } else { phi = (k - rim) / (26 - rim) * back; r = LID + thick - .015 }
+    if (up < 0) { phi -= .42 * c * c * (1 - phi / back); r -= .012 } // a smile lifts the lower lid in an arc, never as a straight shelf
     return [x * r, up * Math.sin(phi) * c * r, Math.cos(phi) * c * r]
-  }, (u, v, c) => c.set(e.lid ?? '#e8b48f').lerp(new Color(e.rim ?? '#2b1712'), (up > 0 ? 1 : .75) * ((e.line ?? .1) > 0 ? 1 : 0) * smooth((e.paint === false ? .33 : .36) + (e.lidLine ?? 0), .28 + (e.lidLine ?? 0), v)), up < 0), mat('#ffffff', e.lidMat ?? 'skin', { actor: 1, vertexColors: true }), 'lid'))
+  }, (u, v, c) => c.set(e.lid ?? '#e8b48f').lerp(new Color(e.rim ?? '#2b1712'), (up > 0 ? 1 : .3) * ((e.line ?? .1) > 0 ? 1 : 0) * smooth((e.paint === false ? .33 : .36) + (e.lidLine ?? 0), .28 + (e.lidLine ?? 0), v)), up < 0), mat('#ffffff', e.lidMat ?? 'skin', { actor: 1, vertexColors: true }), 'lid'))
   if (lashes > 0) {
     const p = [], idx = [], n = up > 0 ? 34 : 18, q = rng(up > 0 ? 3 : 4)
     for (let i = 0; i < n; i++) {
@@ -59,10 +60,10 @@ export const sockets = e => !e || e.kind === 'dot' || e.socket === false ? [] : 
   const z = [].concat(e.size ?? .05), s = [z[0], z[1] ?? z[0], z[2] ?? z[0]], side = p[0] < 0 ? -1 : 1, turn = side * (e.turn ?? 0) * Math.PI / 180, deep = Math.max(s[2], Math.min(s[0], s[1]) * .92), k = s[2] - deep + deep * .55, L = e.line ?? .1, rot = [0, turn * 180 / Math.PI, 0]
   const at = (up, out = k) => [p[0] + Math.sin(turn) * out, p[1] + up, p[2] + Math.cos(turn) * out]
   if (e.lids) { // the skin runs over the eyeball as lids, and opens in an almond shape
-    const [up, low] = e.lids, tall = (up + low) / 2, mid = (up - low) / 2, tilt = side * (e.tilt ?? 0) * 8 + side * 3, inner = [0, turn * 180 / Math.PI, 0]
+    const [up, low] = e.lids, tall = (up + low) / 2, mid = (up - low) / 2, tilt = side * (e.tilt ?? 0) * 8 - side * 3, inner = [0, turn * 180 / Math.PI, 0]
     return [{ op: 'add', at: at(s[1] * .02, 0), size: [s[0] * 1.08, s[1] * 1.08, deep * 1.045], rot: inner, blend: s[0] * .6, bone: 'head', color: e.lid },
       { op: 'cut', shape: 'limb', from: [p[0] + Math.sin(turn) * deep - s[0] * .5, p[1] + s[1] * (up + .24), p[2] + Math.cos(turn) * deep * .98 - (side < 0 ? 1 : 0) * Math.sin(Math.abs(turn)) * s[0] * .5 + s[0] * .02], to: [p[0] + Math.sin(turn) * deep + s[0] * .5, p[1] + s[1] * (up + .24), p[2] + Math.cos(turn) * deep * .98 - (side > 0 ? 1 : 0) * Math.sin(Math.abs(turn)) * s[0] * .5 + s[0] * .02], r: s[0] * .03, blend: s[0] * .1, bone: 'head' },
-      { op: 'cut', at: at(s[1] * mid), size: [s[0] * .98, s[1] * tall, deep * 1.6], rot: [0, turn * 180 / Math.PI, tilt], blend: s[0] * .05, bone: 'head' },
+      { op: 'cut', at: at(s[1] * mid), size: [s[0] * .98, s[1] * tall, deep * 1.6], rot: [0, turn * 180 / Math.PI, tilt], blend: s[0] * .09, bone: 'head' },
       { op: 'paint', at: at(s[1] * (mid + .075)), size: [s[0] * 1.08, s[1] * (tall + .05), deep * 1.8], rot: [0, turn * 180 / Math.PI, tilt], color: e.rim ?? '#2b1712', soft: s[0] * .03, bone: 'head' }]
   }
   return [{ op: 'cut', at: at(0), size: [s[0] * 1.0, s[1] * 1.0, deep * 1.5], rot, blend: Math.min(...s) * (e.soft ?? .16), bone: 'head' }, ...(L > 0 && e.paint !== false ? [{ op: 'paint', at: at(s[1] * L * .7), size: [s[0] * (1 + L * .75), s[1] * (1 + L * .5), deep * 1.7], rot, color: e.rim ?? '#2b1712', soft: s[0] * .05, bone: 'head' }] : [])]
@@ -83,7 +84,7 @@ export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   const u = g.userData, a = clamp(yaw - u.turn, -u.limit, u.limit), b = clamp(pitch, -u.limit * .8, u.limit * .8)
   u.ball.rotation.set(b, a, 0, 'YXZ')
   // Open lids are out of sight inside the head. A smile closes the eyes upwards, into two happy arcs.
-  const arc = .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(.45, 1, rise)), low = Math.min(arc, rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise))) // first the lower lid rises, then the upper one meets it
+  const arc = .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(.45, 1, rise)), low = Math.min(arc, rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise)) - .46 * smooth(-.12, -.7, rise)) // first the lower lid rises, then the upper one meets it
   u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1 * (1 - smooth(-.2, .6, rise)), 0, tilt * .3 * u.side, 'ZXY')
 }
 
@@ -106,9 +107,9 @@ export function planMouth(m, project, inside) {
     if (!bad) break; f.deep *= .84; f.tall *= .86
   }
   f.world = world
-  const lips = [], T = f.full * W * 1.5, n = 14, s = i => (i / n * 2 - 1) * .985, skin = (a, b) => on(a * W, world(a * W, b, 0).sub(O).dot(up))
+  const lips = [], T = f.full * W * 1.5, n = 14, s = i => (i / n * 2 - 1) * .985, lipEnd = a => smooth(1, .8, Math.abs(a)), skin = (a, b) => on(a * W, world(a * W, b, 0).sub(O).dot(up))
   if (T > 0) for (let i = 0; i < n; i++) {
-    const seg = (sgn, th, off) => { const q = k => { const a = s(k), r = Math.max(W * .02, th(a)); return [skin(a, bow(a) + sgn * (f.H * prof(a) + r * off)).addScaledVector(dir, -r * .42), r] }, [A, ra] = q(i), [B, rb] = q(i + 1); lips.push({ bone: 'head', shape: 'limb', from: A.toArray(), to: B.toArray(), r0: ra, r1: rb, color: f.color ?? f.lip, blend: W * .11 }) }
+    const seg = (sgn, th, off) => { const q = k => { const a = s(k), r = Math.max(W * .004, th(a) * lipEnd(a)); return [skin(a, bow(a) + sgn * (f.H * prof(a) + r * off)).addScaledVector(dir, -r * .42), r] }, [A, ra] = q(i), [B, rb] = q(i + 1); lips.push({ bone: 'head', shape: 'limb', from: A.toArray(), to: B.toArray(), r0: ra, r1: rb, color: f.color ?? f.lip, blend: W * .11 }) }
     seg(1, a => T * .82 * (1 - a * a) ** .55 * (1 - .22 * Math.exp(-((a / .12) ** 2)) + .12 * Math.exp(-(((Math.abs(a) - .3) / .16) ** 2))), .55); seg(-1, a => T * 1.12 * (1 - Math.abs(a) ** 2.6) ** .7, .6)
   }
   // The closed line itself: a fine crease that ends in a small dimple at each corner.
@@ -164,9 +165,9 @@ export function addShapes(geo, f, eyes = [], above = false, hair = 0) { // hair:
 /** Teeth and a tongue. Returns [upper, lower]: the lower ones follow the jaw.
  *  teeth: 'band' one soft row (people), 'buck' two front teeth, 'fangs' two small points, 'sharp' a monster's, false none. */
 export function buildTeeth(m, f) {
-  const W = f.W, up = new THREE.Group(), low = new THREE.Group(), R = new THREE.Matrix4().makeBasis(f.right, f.up, f.dir), put = (g, parts, o, rough) => { const x = mesh(sculptGeometry(parts, o).geo.applyMatrix4(R).translate(f.O.x, f.O.y, f.O.z), mat('#ffffff', 'wet', { vertexColors: true, rough }), 'teeth'); g.add(x) }
-  const kind = m.teeth === true || m.teeth === undefined ? 'band' : m.teeth, color = m.toothColor ?? '#fdf8ee', arch = (x, back = 0) => -f.wall * 1.25 - back - (x / W) ** 2 * W * .55 + f.bend * x * x / W, top = x => f.bow(x / W) + W * (.16 + .2 * (x / W) ** 2)
-  if (kind === 'band') { const w = W * .88, geo = grid(40, 20, (u, v) => { const x = (u * 2 - 1) * w, e = Math.sqrt(Math.max(0, 1 - Math.abs(u * 2 - 1) ** 6)), h = W * mix(.23, .13, Math.abs(x / w) ** 2.5) * e, a = v * 6.28319, sq = q => Math.sign(q) * Math.abs(q) ** .45; return [x, top(x) - W * .19 + sq(Math.sin(a)) * h, arch(x) + sq(Math.cos(a)) * W * .045 * e] }, (u, v, c) => c.set(color), true); up.add(mesh(geo.applyMatrix4(R).translate(f.O.x, f.O.y, f.O.z), mat('#ffffff', 'wet', { vertexColors: true, rough: .2 }), 'teeth')) } // one smooth white band
+  const W = f.W, up = new THREE.Group(), low = new THREE.Group(), R = new THREE.Matrix4().makeBasis(f.right, f.up, f.dir), put = (g, parts, o, rough) => { const x = mesh(sculptGeometry(parts, o).geo.applyMatrix4(R).translate(f.O.x, f.O.y, f.O.z), mat('#ffffff', 'wet', { actor: 1, vertexColors: true, rough }), 'teeth'); g.add(x) }
+  const kind = m.teeth === true || m.teeth === undefined ? 'band' : m.teeth, color = m.toothColor ?? '#fdf8ee', arch = (x, back = 0) => -f.wall * 1.25 - back - (x / W) ** 2 * W * .24 + f.bend * x * x / W, top = x => f.bow(x / W) + W * (.16 + .2 * (x / W) ** 2)
+  if (kind === 'band') { const w = W * .88, geo = grid(40, 20, (u, v) => { const x = (u * 2 - 1) * w, e = Math.sqrt(Math.max(0, 1 - Math.abs(u * 2 - 1) ** 6)), h = W * mix(.23, .13, Math.abs(x / w) ** 2.5) * e, a = v * 6.28319, sq = q => Math.sign(q) * Math.abs(q) ** .45; return [x, top(x) - W * .19 + sq(Math.sin(a)) * h, arch(x) + sq(Math.cos(a)) * W * .045 * e] }, (u, v, c) => c.set(color), true); up.add(mesh(geo.applyMatrix4(R).translate(f.O.x, f.O.y, f.O.z), mat('#ffffff', 'wet', { actor: 1, vertexColors: true, rough: .2 }), 'teeth')) } // one smooth white band
   if (kind === 'buck') put(up, [1, -1].map(k => ({ shape: 'box', at: [k * W * .125, top(0) - W * .22, arch(0) + W * .06], size: [W * .118, W * .22, W * .045], round: W * .07, color })), { blend: W * .008, detail: 1 }, .2)
   if (kind === 'fangs') put(up, [1, -1].map(k => ({ shape: 'limb', from: [k * W * .43, top(W * .43) + W * .02, arch(W * .43) + W * .03], to: [k * W * .42, top(W * .43) - W * .2, arch(W * .43) + W * .05], r0: W * .075, r1: W * .022, color })), { blend: W * .02, detail: 1 }, .2)
   if (kind === 'sharp') { put(up, [-.55, -.33, -.11, .11, .33, .55].map((x, i) => ({ shape: 'limb', from: [x * W, top(x * W) + W * .02, arch(x * W)], to: [x * W, top(x * W) - W * (Math.abs(x) > .5 ? .13 : .2), arch(x * W) + W * .02], r0: W * .085, r1: W * .028, color })), { blend: W * .01, detail: .9 }, .2); put(low, [1, -1].map(k => ({ shape: 'limb', from: [k * W * .4, f.bow(.4) - f.H - W * .05, arch(W * .4)], to: [k * W * .4, f.bow(.4) + W * .17, arch(W * .4) + W * .02], r0: W * .08, r1: W * .026, color })), { blend: W * .01, detail: .9 }, .2) }
@@ -179,9 +180,9 @@ export function buildTeeth(m, f) {
 
 /** Eyebrows are made of short hairs, so they never look painted on. Built in the brow's own frame, x running outwards. */
 export function buildBrow(b, w, th) {
-  const p = [], c = [], idx = [], r = rng(11), base = new Color(b.color ?? '#4a3020'), n = Math.round(90 * (b.dense ?? 1)), tall = u => th * mix(.75, 1, smooth(-1, -.5, u)) * mix(1, .3, smooth(-.1, 1, u)), peak = mix(.2, -.06, smooth(.2, .34, th / w)), arc = u => (b.arch ?? .24) * w * (1 - (u - peak) ** 2) // bushy brows curve evenly: with a low inner end they would look stern
+  const p = [], c = [], idx = [], r = rng(11), base = new Color(b.color ?? '#4a3020'), n = Math.round(90 * (b.dense ?? 1)), tall = u => th * mix(.38, 1, smooth(-1, -.62, u)) * mix(1, .3, smooth(-.1, 1, u)), peak = -.06, arc = u => (b.arch ?? .24) * w * (1 - (u - peak) ** 2) - (b.kind ?? .13) * w * u // they curve evenly and fall a little outwards: with a low inner end they would look stern
   for (let i = 0; i < n; i++) {
-    const u = mix(-1, .96, (i + r()) / n), k = r() * 2 - 1, H = tall(u), len = th * mix(1.3, 2, r()) * (b.long ?? 1), lean = mix(1.35, .1, smooth(-1, .3, u)) + k * -.35, x = u * w, y = arc(u) + k * H * .62, z = -.16 * w * u * u + H * .1, d = [Math.cos(lean), Math.sin(lean)], q = th * (b.wide ?? .13) * mix(.8, 1.2, r()), at = p.length / 3, tone = mix(.75, 1.25, r())
+    const u = mix(-1, .96, (i + r()) / n), k = r() * 2 - 1, H = tall(u), len = th * mix(1.3, 2, r()) * (b.long ?? 1), lean = mix(1.35, .1, smooth(-1, .3, u)) + k * -.35, x = u * w - (u < -.7 ? r() * th * .55 : 0), y = arc(u) + k * H * .62, z = -.16 * w * u * u + H * .1, d = [Math.cos(lean), Math.sin(lean)], q = th * (b.wide ?? .13) * mix(.8, 1.2, r()), at = p.length / 3, tone = mix(.75, 1.25, r())
     for (let j = 0; j <= 4; j++) { const s = j / 4, W = q * (1 - s * .9), out = H * (.34 * Math.sin(s * Math.PI) + .1), cx = x + d[0] * len * s, cy = y + d[1] * len * s * (1 - .3 * s); for (const [nx, nz] of [[-.87, -.5], [.87, -.5], [0, 1]]) { p.push(cx - d[1] * nx * W, cy + d[0] * nx * W, z - .1 * w * s * u + out + nz * W); c.push(base.r * tone, base.g * tone, base.b * tone) } if (j) { const o = at + (j - 1) * 3; for (const [m, e] of [[0, 1], [1, 2], [2, 0]]) idx.push(o + m, o + e, o + 3 + m, o + e, o + 3 + e, o + 3 + m) } }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(idx); g.computeVertexNormals()

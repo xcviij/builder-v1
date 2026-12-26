@@ -70,6 +70,7 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
     : rough >= .9 && !look.clay && o.rough === undefined ? new THREE.MeshLambertMaterial(p) // matte things need no reflections
     : new THREE.MeshStandardMaterial({ ...p, roughness: (kind === was ? o.rough : undefined) ?? (look.clay ? Math.max(.62, rough * .8) : rough), metalness: look.clay ? 0 : metal })
   const soft = !!o.actor && (['skin', 'fur', 'eye', 'iris', 'wet', 'plush', 'felt', 'putty', 'vinyl'].includes(kind) || ['skin', 'fur', 'feather', 'scale'].includes(was))
+  const calm = was === 'skin' && !!o.actor // no edge light on the rim of an eye, or it looks like a pair of glasses
   const puff = alpha < .5 && kind !== 'glass' && kind !== 'cornea' // smoke, steam and mist have soft edges
   const paints = (o.paints ?? []).slice(0, 16), amount = toon ? .3 : 1
   const u = {
@@ -81,9 +82,9 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
   m.userData.desc = { kind, opacity: alpha, double: !!o.double, vertexColors: !!o.vertexColors, rough: kind === was ? o.rough ?? rough : rough, metal, flat: kind === 'facet', vary: o.vary ?? 1, bump: o.bump ?? 1, scale: o.scale ?? 1, wind: o.wind ?? 0, along: o.along ?? 'y', stem: !!o.stem, shell: o.shell ?? 0, fluff: o.fluff ?? 0, actor: !!o.actor, part: o.part ?? '', paints: (o.paints ?? []).slice(0, 16).map(x => ({ t: x.t, c: x.c.toArray() })) }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;varying vec3 vPlain;uniform float uT,uWind,uShell,uFluff;' + (o.shell ? 'attribute float aFluff;varying float vFl;' : ''))
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vObj;varying vec3 vPlain;uniform float uT,uWind,uShell,uFluff;' + (o.shell ? 'attribute float aFluff;varying float vFl;' : '') + (calm ? 'attribute float aCalm;varying float vCalm;' : ''))
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-vObj=position;vPlain=normalize(transformedNormal);${o.shell ? 'vFl=aFluff;transformed+=(normal*uFluff*uShell+vec3(0.,-.4,0.)*uFluff*uShell*uShell)*aFluff;' : ''}
+vObj=position;vPlain=normalize(transformedNormal);${calm ? 'vCalm=aCalm;' : ''}${o.shell ? 'vFl=aFluff;transformed+=(normal*uFluff*uShell+vec3(0.,-.4,0.)*uFluff*uShell*uShell)*aFluff;' : ''}
 ${o.wind ? `vec3 wp=(modelMatrix*vec4(transformed,1.)).xyz;
 #ifdef USE_INSTANCING
 wp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
@@ -91,7 +92,7 @@ wp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
 float sw=sin(uT*1.6+wp.x*.7+wp.z*.5)+.5*sin(uT*3.7+wp.x*2.1+wp.y*1.7);
 transformed.xz+=uWind*sw*vec2(1.,.6)*${o.stem ? 'max(0.,position.y)*max(0.,position.y)' : '1.'};` : ''}`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vObj,vPlain;uniform vec3 uRimC,uStretch,uKey;uniform float uLids,uRimP,uSize,uVary,uBump,uRim,uShell,uStrand;${o.shell ? 'varying float vFl;' : ''}
+varying vec3 vObj,vPlain;uniform vec3 uRimC,uStretch,uKey;uniform float uLids,uRimP,uSize,uVary,uBump,uRim,uShell,uStrand;${o.shell ? 'varying float vFl;' : ''}${calm ? 'varying float vCalm;' : ''}
 ${paints.length ? `uniform mat4 uPM[${paints.length}];uniform vec4 uPC[${paints.length}];` : ''}${NOISE}
 ${kind === 'knit' ? 'vec3 oN;float gr(vec3 q){vec3 a=abs(oN);vec2 p=a.y>a.x&&a.y>a.z?q.xz:a.x>a.z?q.zy:q.xy;float c=fract(p.x)-.5,r=fract(p.y*1.25+abs(c)*1.3)-.5;return .25+.75*(1.-4.*r*r)*smoothstep(.5,.34,abs(c))*smoothstep(0.,.09,abs(c));}' : kind === 'scale' ? 'float gr(vec3 q){vec3 a=fract(q)-.5,b=fract(q+.5)-.5;return .25+1.1*sqrt(min(dot(a,a),dot(b,b)))*-1.+.45;}' : 'float gr(vec3 q){return n3(q)*.65+n3(q*2.7)*.35;}'}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -103,13 +104,14 @@ diffuseColor.rgb*=1.+(grain-.5)*2.*uVary;${o.shell ? 'diffuseColor.rgb*=.72+.42*
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 if(uBump>0.){vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);${rough < .8 || kind === 'knit' ? 'vec3 q1=q+dFdx(q),q2=q+dFdy(q);float hx=gr(q1)-grain,hy=gr(q2)-grain;' : 'float hx=dFdx(grain),hy=dFdy(grain);'}
 vec3 r1=cross(dy,normal),r2=cross(normal,dx);float det=dot(dx,r1);normal=normalize(abs(det)*normal-sign(det)*(hx*r1+hy*r2)*uBump*far*.25/uSize*2.+normal*1e-7);if(!(dot(normal,normal)>.5))normal=normalize(vPlain);}`)
-      .replace('#include <lights_fragment_begin>', soft ? THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow = directionalLightShadows[ i ];', `directionalLightShadow = directionalLightShadows[ i ];directionalLightShadow.shadowIntensity*=${kind === 'fur' ? '.82' : '.62'};`) : '#include <lights_fragment_begin>') // light passes into skin, so a nose never throws a black shadow on a face
+      .replace('#include <lights_fragment_begin>', soft ? THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow = directionalLightShadows[ i ];', `directionalLightShadow = directionalLightShadows[ i ];directionalLightShadow.shadowIntensity*=${kind === 'fur' ? '.82' : was === 'skin' ? '.5' : '.62'};`) : '#include <lights_fragment_begin>') // light passes into skin, so a nose never throws a black shadow on a face
+      .replace('#include <lights_physical_pars_fragment>', was === 'skin' && kind === 'skin' ? THREE.ShaderChunk.lights_physical_pars_fragment.replace(/reflectedLight\.directDiffuse \+= irradiance \*/, 'reflectedLight.directDiffuse += saturate((dot(geometryNormal,directLight.direction)+vec3(.5,.3,.24))/vec3(1.5,1.3,1.24)) * directLight.color *') : '#include <lights_physical_pars_fragment>') // living skin: light wanders round the edge of a shadow, the red part furthest
       .replace('#include <opaque_fragment>', `float fr=pow(1.-saturate(dot(normalize(vViewPosition),${kind === 'facet' ? 'normal' : 'normalize(vPlain)'}*(gl_FrontFacing?1.:-1.))),3.);
-${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP;${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,clamp(uLids-.17,-.05,.36));outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
+${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP${calm ? '*(1.-vCalm)' : ''};${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,clamp(uLids-.17,-.05,.36));outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
 ${puff ? 'float face=abs(dot(normalize(vViewPosition),normalize(vPlain)));diffuseColor.a*=face*face*1.5;' : ''}
 #include <opaque_fragment>`)
   }
-  m.customProgramCacheKey = () => [kind, paints.length, !!o.wind, !!o.stem, !!toon, !!o.shell, !!o.fluff, puff, o.rim === 0, !!o.actor, soft].join()
+  m.customProgramCacheKey = () => [kind, paints.length, !!o.wind, !!o.stem, !!toon, !!o.shell, !!o.fluff, puff, o.rim === 0, !!o.actor, soft, was === 'skin'].join()
   return m
 }
 export const setRim = (c, p) => { rimColor.value.set(c); rimPower.value = p }

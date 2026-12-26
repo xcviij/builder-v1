@@ -12,7 +12,7 @@ const RATE = 60
 //          brow up, tilt, upper lid, lower lid, smile, open, wide, head down, ears down, energy
 const MOODS = {
   neutral: [0, 0, .04, 0, .16, 0, 1, 0, 0, .5], happy: [.3, -.08, 0, .42, .8, 0, 1.05, -3, 0, 1], joy: [.5, -.12, 0, .8, 1, .62, 1.08, -6, 0, 1.6],
-  sad: [.35, -.95, .06, .05, -.75, 0, .85, 14, .8, .2], angry: [-.6, .9, .3, .25, -.55, .05, 1, 6, .7, .8], afraid: [.8, -.6, -.12, 0, -.45, .22, .9, -3, .9, 1.2],
+  sad: [.35, -.95, .24, .05, -.9, 0, .85, 14, .8, .2], angry: [-.6, .9, .3, .25, -.55, .05, 1, 6, .7, .8], afraid: [.8, -.6, -.12, 0, -.45, .22, .9, -3, .9, 1.2],
   surprised: [1, -.1, -.2, 0, .05, .5, .65, -6, -.2, .7], tired: [-.1, -.25, .45, .12, -.12, 0, .9, 12, .5, .15], determined: [-.35, .4, .12, .15, .1, 0, 1, 2, -.1, .7],
   curious: [.55, -.2, 0, 0, .2, .06, .85, 2, -.3, .6], love: [.35, -.3, .1, .7, .85, 0, 1, 3, .1, .8], proud: [.25, -.02, .1, .42, .85, 0, 1.15, -9, 0, .6],
 }
@@ -68,9 +68,10 @@ export class Actor {
       }
       const here = p === home && (mouth || def.face.eyes), W = mouth?.W
       const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null
-      const { geo, paints } = sculptGeometry(here ? [p.parts, sockets(def.face.eyes), mouth?.parts ?? []] : p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index, focus: here && mouth ? [{ at: mouth.O.toArray(), r: W * 1.9, cell: W * .075 }] : [], tint: color })
+      const { geo, paints } = sculptGeometry(here ? [p.parts, sockets(def.face.eyes), mouth?.parts ?? []] : p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index, focus: here ? [...(mouth ? [{ at: mouth.O.toArray(), r: W * 1.9, cell: W * .075 }] : []), ...(def.face.eyes?.lids ? eyeZones.map(([q, r]) => ({ at: [q.x, q.y, q.z + r * .35], r: r * 1.12, cell: r * .085 })) : [])] : [], tint: color })
       if (sewn(p)) follow(geo, covers, new Set(names.flatMap((n, i) => /^(arm|fore|hand|wing)/.test(n) ? [i] : []))); else covers.push(geo)
       const moves = mouth && p.parts.flat(9).some(x => x?.bone === 'head') && addShapes(geo, mouth, eyeZones, ['nose', 'horns', 'glasses'].includes(p.name))
+      if (here && eyeZones.length) { const P = geo.attributes.position, A = new Float32Array(P.count), q = new V3(); for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); for (const [c, r] of eyeZones) A[i] = Math.max(A[i], smooth(1.45, 1.1, q.distanceTo(c) / r)) } geo.setAttribute('aCalm', new THREE.BufferAttribute(A, 1)) }
       if (here && mouth) { // the inside of the mouth is wet, and never takes the colors painted on the face
         const P = geo.attributes.position, deep = new Uint8Array(P.count), q = new V3(), skin = [], wet = [], I = geo.index.array; for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); if (q.distanceTo(mouth.O) < W * 3.2 && q.clone().sub(mouth.O).dot(mouth.dir) < W * .3) deep[i] = sdf(this.headParts, q.x, q.y, q.z) < -W * .11 && Math.abs(q.clone().sub(mouth.O).dot(mouth.up)) < mouth.tall * 1.4 && Math.abs(q.x - mouth.O.x) < W * 1.1 ? 1 : 0 }
         for (let i = 0; i < I.length; i += 3) (deep[I[i]] && deep[I[i + 1]] && deep[I[i + 2]] ? wet : skin).push(I[i], I[i + 1], I[i + 2])
@@ -291,7 +292,7 @@ export class Actor {
   expression(t, c, talk, M) {
     const j = Math.floor(t / 2.7 + this.seed * .37), f = (t / 2.7 + this.seed * .37 - j) * 2.7, at = .4 + 1.6 * noise(j * 5.7, this.seed), lid = q => q < -.067 ? 0 : q < 0 ? smooth(-.067, 0, q) : q < .04 ? 1 : 1 - smooth(.04, .19, q), bl = lid(f - at), twice = noise(j * 9.1, 3) > .7 ? lid(f - at - .34) : 0, rest = t > this.stage.T - .8 || this.events.mood.some(([m]) => t > m - .1 && t < m + .7), shut = this.stage.calm || rest ? c.blink : clamp(Math.max(bl, twice, c.blink))
     const merry = c.merry ?? 0
-    for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.2, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.06, shut), M[1] * .3 * (1 - shut * .7)) }
+    for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.2, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.06, shut), M[1] * (M[1] < 0 ? .5 : .3) * (1 - shut * .7)) }
     const tilt = M[1] > .3 ? M[1] : M[1] - clamp((this.down ?? 0) - .1, 0, .45) * .9 // seen from above, level brows would look angry
     for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, tilt) * size * .22, (M[0] * .5 * (M[0] > 0 ? b.userData.room : 1) - Math.max(0, tilt) * .3 + talk * .12) * size, 0)) }, th * .35 + (b.userData.raise ?? 0))).sub(H); b.rotation.z = side * tilt * 26 * rad }
     let blow = 0; for (const [a, b] of this.events.breath) blow = Math.max(blow, smooth(a - .2, a, t) * smooth(b + .25, b, t))

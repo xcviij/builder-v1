@@ -81,6 +81,14 @@ def test_a_beard_opens_with_the_mouth():
 
 
 @browser
+def test_eyes_of_people_show_sadness_and_joy():
+    child = "function build(k) { return k.character(k.person({ age: 'child' })) }"
+    calm, joy, sad = ask_stage("""P.feel(0, 'neutral').feel(.6, 'joy').feel(2.2, 'sad'); const tell = () => [.5, 2.1, 3.8].map(t => { P.apply(t); const e = P.eyes.find(e => e.userData.side > 0).userData; return [-e.low.rotation.x, e.top.rotation.z] }); TELL""", 3.9, child)
+    assert joy[0] > calm[0] + .2, (calm, joy)  # a smile lifts the lower lids
+    assert sad[1] < calm[1] - .2, (calm, sad)  # the outer corners of the lids fall, or a sad child would look cross
+
+
+@browser
 def test_who_sits_at_the_start_does_not_sit_down_first():
     first, later = ask_stage("P.do(0, 'sit', { for: 9 }); const y = t => { P.apply(t); return P.bones.hips.position.y }, tell = () => [y(0), y(1)]; TELL", 1)
     assert abs(first - later) < .02
