@@ -49,6 +49,7 @@ const KINDS = {
   leaf: [.7, 0, 5, .2, .2, [1, 1, 1], .25], earth: [1, 0, 2.2, .24, .7, [1, 1, 1], .2], snow: [.75, 0, 3, .05, .35, [1, 1, 1], .5],
   sand: [1, 0, 9, .1, .5, [1, 1, 1], .2], glass: [.06, 0, 3, 0, 0, [1, 1, 1], .8], food: [.5, 0, 22, .12, .3, [1, 1, 1], .5],
   plush: [1, 0, 85, .12, .55, [1, 1, 1], 1.1], felt: [1, 0, 120, .13, .55, [1, .6, 1], .7], putty: [.6, 0, 17, .05, .42, [1, 1, 1], .5], vinyl: [.24, 0, 4, 0, 0, [1, 1, 1], .5], paint: [1, 0, 11, .15, .12, [1, .35, 1], .25], facet: [.8, 0, 3, 0, 0, [1, 1, 1], .2],
+  knit: [1, 0, 72, .2, .85, [1, 1, 1], .7], velvet: [1, 0, 70, .06, .12, [1, 1, 1], 2.4], porcelain: [.1, 0, 3, .015, 0, [1, 1, 1], .55], paper: [1, 0, 46, .06, .22, [1, 1, 1], .2],
   eye: [.1, 0, 3, 0, 0, [1, 1, 1], 0], iris: [.6, 0, 3, 0, 0, [1, 1, 1], 0], cornea: [.02, 0, 3, 0, 0, [1, 1, 1], .3], wet: [.25, 0, 30, .05, 0, [1, 1, 1], 0],
 }
 const ramps = {}
@@ -58,6 +59,7 @@ const ramp = steps => ramps[steps] ??= (() => { const d = new Uint8Array(64 * 4)
 export function mat(color = '#cccccc', kind = 'plain', o = {}) {
   const was = kind; if (!o.glow && !(o.opacity < 1)) kind = (o.actor ? design.mats : design.world)?.[kind === 'strand' ? 'hair' : kind] ?? kind // what the film is made of
   const [rough, metal, size, vary, bump, stretch, rim] = KINDS[kind] ?? KINDS.plain
+  if (kind === 'wood' && kind !== was) o = { ...o, vary: (o.vary ?? 1) * .75, bump: (o.bump ?? 1) * .16, scale: (o.scale ?? 1) * .42 } // carved and painted: a fine grain that shines through
   const p = { color: new Color(color), vertexColors: !!o.vertexColors, flatShading: kind === 'facet', side: o.double || was === 'leaf' ? THREE.DoubleSide : THREE.FrontSide }
   if (o.glow) { p.emissive = new Color(color); p.emissiveIntensity = o.glow }
   const alpha = o.opacity ?? (kind === 'glass' ? .35 : 1)
@@ -67,6 +69,7 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
   const m = toon ? new THREE.MeshToonMaterial({ ...p, gradientMap: ramp(look.toon) })
     : rough >= .9 && !look.clay && o.rough === undefined ? new THREE.MeshLambertMaterial(p) // matte things need no reflections
     : new THREE.MeshStandardMaterial({ ...p, roughness: (kind === was ? o.rough : undefined) ?? (look.clay ? Math.max(.62, rough * .8) : rough), metalness: look.clay ? 0 : metal })
+  const soft = !!o.actor && (['skin', 'fur', 'eye', 'iris', 'wet', 'plush', 'felt', 'putty', 'vinyl'].includes(kind) || ['skin', 'fur', 'feather', 'scale'].includes(was))
   const puff = alpha < .5 && kind !== 'glass' && kind !== 'cornea' // smoke, steam and mist have soft edges
   const paints = (o.paints ?? []).slice(0, 16), amount = toon ? .3 : 1
   const u = {
@@ -90,23 +93,23 @@ transformed.xz+=uWind*sw*vec2(1.,.6)*${o.stem ? 'max(0.,position.y)*max(0.,posit
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vObj,vPlain;uniform vec3 uRimC,uStretch,uKey;uniform float uLids,uRimP,uSize,uVary,uBump,uRim,uShell,uStrand;${o.shell ? 'varying float vFl;' : ''}
 ${paints.length ? `uniform mat4 uPM[${paints.length}];uniform vec4 uPC[${paints.length}];` : ''}${NOISE}
-${kind === 'scale' ? 'float gr(vec3 q){vec3 a=fract(q)-.5,b=fract(q+.5)-.5;return .25+1.1*sqrt(min(dot(a,a),dot(b,b)))*-1.+.45;}' : 'float gr(vec3 q){return n3(q)*.65+n3(q*2.7)*.35;}'}`)
+${kind === 'knit' ? 'vec3 oN;float gr(vec3 q){vec3 a=abs(oN);vec2 p=a.y>a.x&&a.y>a.z?q.xz:a.x>a.z?q.zy:q.xy;float c=fract(p.x)-.5,r=fract(p.y*1.25+abs(c)*1.3)-.5;return .25+.75*(1.-4.*r*r)*smoothstep(.5,.34,abs(c))*smoothstep(0.,.09,abs(c));}' : kind === 'scale' ? 'float gr(vec3 q){vec3 a=fract(q)-.5,b=fract(q+.5)-.5;return .25+1.1*sqrt(min(dot(a,a),dot(b,b)))*-1.+.45;}' : 'float gr(vec3 q){return n3(q)*.65+n3(q*2.7)*.35;}'}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 ${o.shell ? 'float hair=n3(vObj*uStrand)*.75+n3(vObj*uStrand*.31)*.35;if(vFl<.06||hair<.32+uShell*.46)discard;' : ''}
-vec3 q=vObj*uSize*uStretch;float grain=gr(q);
+${kind === 'knit' ? 'oN=normalize(cross(dFdx(vObj),dFdy(vObj)));' : ''}vec3 q=vObj*uSize*uStretch;float grain=gr(q),far=smoothstep(1.2,.25,fwidth(q.x)+fwidth(q.y)+fwidth(q.z));${kind === 'knit' ? 'grain=mix(.62,grain,far);' : ''}
 ${paints.length ? `for(int i=0;i<${paints.length};i++){float d=length((uPM[i]*vec4(vObj,1.)).xyz)-1.;float w=uPC[i].a+fwidth(d);diffuseColor.rgb=mix(uPC[i].rgb,diffuseColor.rgb,smoothstep(-w,w,d+(grain-.5)*${kind === 'fur' ? '.18' : '0.'}));}` : ''}
 diffuseColor.rgb*=1.+(grain-.5)*2.*uVary;${o.shell ? 'diffuseColor.rgb*=.72+.42*uShell;' : o.fluff ? 'diffuseColor.rgb*=.8;' : ''}`)
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>\n${kind === 'leaf' && o.rim === 0 ? 'normal=normalize(vNormal);' : ''}`) // light passes through leaves, so both sides are lit alike
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-if(uBump>0.){float far=smoothstep(1.2,.25,fwidth(q.x)+fwidth(q.y)+fwidth(q.z));vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);${rough < .8 ? 'vec3 q1=q+dFdx(q),q2=q+dFdy(q);float hx=gr(q1)-grain,hy=gr(q2)-grain;' : 'float hx=dFdx(grain),hy=dFdy(grain);'}
+if(uBump>0.){vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);${rough < .8 || kind === 'knit' ? 'vec3 q1=q+dFdx(q),q2=q+dFdy(q);float hx=gr(q1)-grain,hy=gr(q2)-grain;' : 'float hx=dFdx(grain),hy=dFdy(grain);'}
 vec3 r1=cross(dy,normal),r2=cross(normal,dx);float det=dot(dx,r1);normal=normalize(abs(det)*normal-sign(det)*(hx*r1+hy*r2)*uBump*far*.25/uSize*2.+normal*1e-7);if(!(dot(normal,normal)>.5))normal=normalize(vPlain);}`)
-      .replace('#include <lights_fragment_begin>', o.actor && ['skin', 'fur', 'eye', 'iris', 'wet', 'plush', 'felt', 'putty', 'vinyl'].includes(kind) ? THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow = directionalLightShadows[ i ];', `directionalLightShadow = directionalLightShadows[ i ];directionalLightShadow.shadowIntensity*=${kind === 'fur' ? '.82' : '.62'};`) : '#include <lights_fragment_begin>') // light passes into skin, so a nose never throws a black shadow on a face
+      .replace('#include <lights_fragment_begin>', soft ? THREE.ShaderChunk.lights_fragment_begin.replaceAll('directionalLightShadow = directionalLightShadows[ i ];', `directionalLightShadow = directionalLightShadows[ i ];directionalLightShadow.shadowIntensity*=${kind === 'fur' ? '.82' : '.62'};`) : '#include <lights_fragment_begin>') // light passes into skin, so a nose never throws a black shadow on a face
       .replace('#include <opaque_fragment>', `float fr=pow(1.-saturate(dot(normalize(vViewPosition),${kind === 'facet' ? 'normal' : 'normalize(vPlain)'}*(gl_FrontFacing?1.:-1.))),3.);
 ${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6+diffuseColor.rgb*.8)*fr*uRim*uRimP;${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,clamp(uLids-.17,-.05,.36));outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
 ${puff ? 'float face=abs(dot(normalize(vViewPosition),normalize(vPlain)));diffuseColor.a*=face*face*1.5;' : ''}
 #include <opaque_fragment>`)
   }
-  m.customProgramCacheKey = () => [kind, paints.length, !!o.wind, !!o.stem, !!toon, !!o.shell, !!o.fluff, puff, o.rim === 0, !!o.actor].join()
+  m.customProgramCacheKey = () => [kind, paints.length, !!o.wind, !!o.stem, !!toon, !!o.shell, !!o.fluff, puff, o.rim === 0, !!o.actor, soft].join()
   return m
 }
 export const setRim = (c, p) => { rimColor.value.set(c); rimPower.value = p }

@@ -68,7 +68,7 @@ c+=(h(vUv*uS+uT)-.5)*uGrain;gl_FragColor=vec4(c,1.);}`, { t: { value: this.done.
 
   /** spec: {style, world, cast: {name: code}, scene, duration, lines, talk, move, air, seed, mode} */
   load(spec) {
-    Object.keys(look).forEach(k => delete look[k]); Object.assign(look, LOOKS[spec.style] ?? LOOKS.animated); setDesign(spec.design); if (!look.toon && !look.mono) Object.assign(look, design.look)
+    Object.keys(look).forEach(k => delete look[k]); Object.assign(look, LOOKS[spec.style] ?? LOOKS.animated); setDesign(spec.design); if (design.id === 'own' || !look.toon && !look.mono) Object.assign(look, design.look)
     Object.assign(quality, spec.film ? { detail: 1.2, hair: 1.7, film: true } : { detail: 1, hair: spec.quick ? .45 : 1, film: false })
     this.spec = spec; this.scene = new THREE.Scene(); this.actors = {}; this.held = new Map(); this.effects = []; this.shots = []; this.updates = []; this.left = []; this.moved = new Set(); this.T = spec.duration; this.move = spec.move
     const kit = this.kit = makeKit(spec.tweaks); this.controls = { world: kit.controls, cast: {} }
@@ -382,6 +382,6 @@ export async function sheet(film, spec) {
     for (const s of L.slice(0, 8)) for (const u of each) { film.render(mix(s.t, s.end, u)); out.push(await film.jpeg(.9)) }
   } else if (spec.mode === 'faces') { // a closer look at whoever each shot is about
     film.load(spec); for (const s of film.shots.slice(0, 6)) { const t = mix(s.t, s.end, .6); film.act(t); const c = film.camAt(t), who = (s.actors?.length ? s.actors : film.list).map(a => [a, a.headAt(t)]).sort((a, b) => a[1].distanceTo(c.pos) - b[1].distanceTo(c.pos))[0]; if (!who || out.length > 3) continue; const [a, h] = who, d = h.distanceTo(c.pos); film.render(t, { ...c, at: h, fov: clamp(2 * Math.atan(a.tall * .34 / d) / rad, 3, 60), sharp: 1 }); out.push(await film.jpeg(.9)) }
-  } else { film.load(spec); for (let t of spec.times) { if (t === null) t = film.controls.moment = film.moment(); film.render(clamp(t, 0, spec.duration - .01)); out.push(await film.jpeg(.94)) } }
+  } else { film.load(spec); film.calm = true /* a blink in a still looks like tired eyes */; for (let t of spec.times) { if (t === null) t = film.controls.moment = film.moment(); film.render(clamp(t, 0, spec.duration - .01)); out.push(await film.jpeg(.94)) } }
   return out
 }

@@ -9,7 +9,7 @@ const SAMPLES = [
   'A young bear is afraid of the dark, until a lost firefly asks her for help.',
 ];
 const LENGTHS = [15, 20, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300, 420, 600];
-const defaults = { idea: '', verbatim: false, style: 'storybook', look_notes: '', aspect: 'landscape', resolution: 720, length: 60, pace: 'normal',
+const defaults = { idea: '', verbatim: false, style: 'storybook', look_notes: '', design_words: '', aspect: 'landscape', resolution: 720, length: 60, pace: 'normal',
   tone: 'auto', audience: 'everyone', view: 'narrator', notes: '', mode: 'free', engines: null, narrator: '', voice_speed: 1,
   captions: true, caption_style: 'classic', music: true, sounds: true, review: false, cast_from: '', cast_names: '',
   design: 'film', care: 'careful', renderer: 'quick', quality: 'good' };
@@ -63,7 +63,8 @@ async function home() {
     $('#making').hidden = !on;
     if (!on) return;
     $('#making').innerHTML = `<fieldset><legend>What the world is made of</legend>${chips('design', Object.entries(c.designs).map(([k, v]) => [k, ...v]), draft.design)}
-        <p class="soft small under">${esc(c.designs[draft.design]?.[1] ?? '')}</p></fieldset>
+        <p class="soft small under">${esc(c.designs[draft.design]?.[1] ?? '')}</p>
+        ${draft.design === 'own' ? `<label class="field"><span>Describe it</span><textarea name="design_words" maxlength="600" placeholder="Carved wooden toys with painted faces, in a world of felt and paper">${esc(draft.design_words)}</textarea></label>` : ''}</fieldset>
       <div class="pair"><fieldset><legend>How thorough the crew is</legend>${chips('care', named(c.care), draft.care)}<p class="soft small under">${esc(c.care[draft.care]?.blurb ?? '')}</p></fieldset>
       <fieldset><legend>Drawn with</legend>${chips('renderer', [['quick', 'Browser'], ['film', 'Blender']], draft.renderer)}
         <p class="soft small under">${draft.renderer === 'quick' ? 'Quick. You can draw the same film again in Blender later, for free.'
@@ -74,7 +75,7 @@ async function home() {
   const drawModes = async () => {
     const box = $('#modes'), all = Object.entries(c.modes);
     const body = e => ({ engines: e, length: draft.length, pace: draft.pace, voice_speed: draft.voice_speed, idea: draft.idea, verbatim: draft.verbatim,
-      care: draft.care, renderer: draft.renderer, quality: draft.quality, aspect: draft.aspect, resolution: draft.resolution });
+      care: draft.care, design: draft.design, renderer: draft.renderer, quality: draft.quality, aspect: draft.aspect, resolution: draft.resolution });
     const prices = await Promise.all([...all.map(([, m]) => m.engines), draft.engines].map(e => api('/estimate', 'POST', body(e))));
     if (!box.isConnected) return;
     const tile = (id, label, blurb, p) => `<label class="mode"><input type="radio" name="mode" value="${id}" ${draft.mode === id ? 'checked' : ''}>

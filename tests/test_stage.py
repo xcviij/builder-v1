@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 import pytest
 
-from studio import blender, catalog, composer, config, foley, render3d, sampler, store, theatre
+from studio import blender, catalog, composer, config, foley, looks, render3d, sampler, store, theatre
 from studio.media import RATE, duration
 from studio.render3d import SceneError
 from tests.test_studio import OFFLINE, home  # noqa: F401
@@ -70,6 +70,35 @@ def test_every_design_gives_its_own_picture(design):
     fox = "function build(k) { return k.character(k.animal({ species: 'fox', stands: 2, height: .9 })) }"
     a, b = (stills(world=SET, cast={"Pip": {"code": fox, "height": .9}}, scene=scene, duration=2, times=[1], design=d)[0][0] for d in (design, "chibi" if design == "film" else "film"))
     assert a.std() > 15 and np.abs(a.astype(float) - b).mean() > 1.2
+
+
+WOOD = {"name": "Wooden toys", "note": "Carved and painted.", "base": "vinyl", "eyes": "button", "shading": "soft", "body": [{"setting": "head", "value": 1.1}],
+        "materials": [{"what": "bodies", "made_of": "wood"}, {"what": "ground", "made_of": "felt"}], "finish": [{"setting": "blur", "value": 9}]}
+
+
+def test_a_design_of_your_own_only_holds_what_the_kit_can_do():
+    d = looks.check(WOOD)
+    assert d["body"] == {"head": 1.1} and d["materials"] == {"bodies": "wood", "ground": "felt"} and d["finish"] == {"blur": 2}  # within its limits
+    assert looks.check(d) == d  # also when it comes back from the code window
+    for wrong, says in (({"base": "marzipan"}, "base"), ({"body": {"tentacles": 2}}, "tentacles"), ({"materials": {"bodies": "lava"}}, "lava"), ({"finish": {"glow": "lots"}}, "number")):
+        with pytest.raises(ValueError, match=says):
+            looks.check({**d, **wrong})
+    ids = [c["id"] for c in looks.controls(d)]
+    assert len(ids) == len(set(ids)) == 3 + len(looks.THINGS) + len(looks.BODY) + len(looks.FINISH)
+    kit = (render3d.STAGE / "designs.js").read_text(encoding="utf-8") + (render3d.STAGE / "kit.js").read_text(encoding="utf-8")
+    for word in (*looks.BODY, *looks.THINGS, *(m for m in looks.MATERIALS if " " not in m)):
+        assert re.search(rf"\b{word}: ", kit), word
+
+
+@browser
+def test_every_material_of_your_own_design_can_be_drawn():
+    scene = "function direct(k, s) { s.actors.Pip.place(0, 0, 0).feel(0, 'happy'); s.shot(0, { on: ['Pip'], size: 'medium' }) }"
+    fox = "function build(k) { return k.character(k.animal({ species: 'fox', stands: 2, height: .9 })) }"
+    seen = []
+    for m in ("knit", "velvet", "porcelain", "paper", "wood"):
+        d = {**looks.check(WOOD), "materials": {"bodies": m}, "tweaks": {"finish.color": 1.2, "eyes": "glossy"}}
+        seen.append(stills(world=SET, cast={"Pip": {"code": fox, "height": .9}}, scene=scene, duration=2, times=[1], design=d)[0][0].astype(float))
+    assert all(x.std() > 15 for x in seen) and all(np.abs(a - b).mean() > .8 for a, b in zip(seen, seen[1:]))
 
 
 @browser

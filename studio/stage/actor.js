@@ -14,7 +14,7 @@ const MOODS = {
   neutral: [0, 0, .04, 0, .16, 0, 1, 0, 0, .5], happy: [.3, -.08, 0, .42, .8, 0, 1.05, -3, 0, 1], joy: [.5, -.12, 0, .8, 1, .62, 1.08, -6, 0, 1.6],
   sad: [.35, -.95, .06, .05, -.75, 0, .85, 14, .8, .2], angry: [-.6, .9, .3, .25, -.55, .05, 1, 6, .7, .8], afraid: [.8, -.6, -.12, 0, -.45, .22, .9, -3, .9, 1.2],
   surprised: [1, -.1, -.2, 0, .05, .5, .65, -6, -.2, .7], tired: [-.1, -.25, .45, .12, -.12, 0, .9, 12, .5, .15], determined: [-.35, .4, .12, .15, .1, 0, 1, 2, -.1, .7],
-  curious: [.5, .1, .02, 0, .2, .06, .85, 2, -.3, .6], love: [.35, -.3, .1, .7, .85, 0, 1, 3, .1, .8], proud: [.25, .05, .1, .42, .85, 0, 1.15, -9, 0, .6],
+  curious: [.55, -.2, 0, 0, .2, .06, .85, 2, -.3, .6], love: [.35, -.3, .1, .7, .85, 0, 1, 3, .1, .8], proud: [.25, -.02, .1, .42, .85, 0, 1.15, -9, 0, .6],
 }
 MOODS.scared = MOODS.afraid; MOODS.excited = MOODS.joy; MOODS.sleepy = MOODS.tired; MOODS.worried = MOODS.afraid.map((v, i) => i === 5 ? 0 : v * .6)
 export const moods = Object.keys(MOODS)
@@ -221,6 +221,10 @@ export class Actor {
     const auto = () => { const s = this.stage.speaker(t); return s && s !== this ? s : this.stage.partner(this, t) ?? 'ahead' }, now = i < 0 ? auto() : E[i][1], k = i < 0 ? 1 : smooth(0, .4, t - E[i][0]), a = this.angles(now, t), b = k < 1 ? this.angles(i > 0 ? E[i - 1][1] : auto(), t) : a
     const busy = c.gaze ?? 0, back = Math.abs(a[0]) > 2.3 ? .35 : 1, y = mix(b[0], a[0], k) * back, p = mix(b[1], a[1], k), hy = clamp(y, -1.2, 1.2) * .8 * (1 - busy), hp = clamp(p, -.42, .6) * .7 * (1 - busy), nq = (b, x, yy) => { this.bones[b].quaternion.premultiply(new Q().setFromEuler(new THREE.Euler(x, yy, 0, 'YXZ'))) }
     nq('neck', hp * .35, hy * .35); nq('head', hp * .65, hy * .65)
+    if (!c.quad && !c.free) { // whoever bends down keeps the face up, so that it is never only the top of a head that is seen
+      const H = this.bones.head, f = new V3(0, 0, 1).applyQuaternion(H.getWorldQuaternion(new Q())), down = Math.asin(clamp(-f.y, -1, 1)) + (f.x * Math.sin(this.s('h', t)) + f.z * Math.cos(this.s('h', t)) < 0 && f.y < 0 ? 2 * (Math.PI / 2 - Math.asin(clamp(-f.y, -1, 1))) : 0), over = down - .44; this.down = Math.min(down, .55)
+      if (over > 0) { const r = new V3(1, 0, 0).applyAxisAngle(new V3(0, 1, 0), this.s('h', t)).applyQuaternion(H.parent.getWorldQuaternion(new Q()).invert()); H.quaternion.premultiply(new Q().setFromAxisAngle(r, -over * .82)); this.bones.head.updateMatrixWorld(true) }
+    }
     const j = Math.floor(t * 1.4 + this.seed), dart = (noise(j * 3.1, this.seed) - .5) * .16
     this.eyeDir = [clamp(y - hy, -.55, .55) + dart, clamp(p - hp, -.4, .4) + dart * .4]
   }
@@ -245,10 +249,10 @@ export class Actor {
     this.tips = {}
     for (const s of ['L', 'R']) {
       if (!B['hand' + s]) continue
-      const k = s === 'L' ? 1 : -1; for (const b of ['fore' + s, 'hand' + s]) B[b].position.copy(B[b].userData.long ??= B[b].position.clone()); let len = (B['fore' + s].position.length() + B['hand' + s].position.length()) * S, sh = B['arm' + s].getWorldPosition(new V3())
-      if (!quad) for (const o of this.events.hold) if (o.by === s && t > o.t0 - .3 && t < o.t1 + .2 && !c.arm[s]) c.arm[s] = { local: [k * .1, -1 + o.raise, .35 + o.raise * .55], w: smooth(o.t0 - .3, o.t0, t) * (1 - smooth(o.t1, o.t1 + .2, t)) }
-      const a = c.arm[s]
-      if (a) { const target = a.world ? a.world.clone() : new V3(...a.local).multiplyScalar(len).applyQuaternion(rq).add(sh); if (a.world) { const d = target.clone().sub(sh); if (a.stretch && d.length() > len * .96) { const e = mix(1, Math.min(a.stretch, d.length() / len / .96), a.w); for (const b of ['fore' + s, 'hand' + s]) B[b].position.multiplyScalar(e); len *= e; this.root.updateMatrixWorld(true) } if (d.length() > len * .97) target.copy(sh).addScaledVector(d.normalize(), len * .97) } if (a.shake) target.add(new V3(...a.shake).multiplyScalar(len).applyQuaternion(rq))
+      let carry; const k = s === 'L' ? 1 : -1; for (const b of ['fore' + s, 'hand' + s]) B[b].position.copy(B[b].userData.long ??= B[b].position.clone()); let len = (B['fore' + s].position.length() + B['hand' + s].position.length()) * S, sh = B['arm' + s].getWorldPosition(new V3())
+      if (!quad) for (const o of this.events.hold) if (o.by === s && t > o.t0 - .3 && t < o.t1 + .2) carry = { local: [k * .1, -1 + o.raise, .35 + o.raise * .55], w: smooth(o.t0 - .3, o.t0, t) * (1 - smooth(o.t1, o.t1 + .2, t)) }
+      for (const a of [carry, c.arm[s]]) if (a) { // a movement starts from the way something is carried, not from a hanging arm
+        const target = a.world ? a.world.clone() : new V3(...a.local).multiplyScalar(len).applyQuaternion(rq).add(sh); if (a.world) { const d = target.clone().sub(sh); if (a.stretch && d.length() > len * .96) { const e = mix(1, Math.min(a.stretch, d.length() / len / .96), a.w); for (const b of ['fore' + s, 'hand' + s]) B[b].position.multiplyScalar(e); len *= e; this.root.updateMatrixWorld(true) } if (d.length() > len * .97) target.copy(sh).addScaledVector(d.normalize(), len * .97) } if (a.shake) target.add(new V3(...a.shake).multiplyScalar(len).applyQuaternion(rq))
         if (a.mouth && this.mouth) target.copy(B.head.localToWorld(this.mouth.at.clone().sub(this.mouth.H))).add(new V3(k * .035, -.05, a.mouth).multiplyScalar(S).applyQuaternion(rq))
         const pole = (a.pole ? new V3(...a.pole) : new V3(k * .55, -.7, -.6)).applyQuaternion(rq), q0 = [B['arm' + s].quaternion.clone(), B['fore' + s].quaternion.clone()]
         set('arm' + s, 'fore' + s, 'hand' + s, target, pole, a.w); B['arm' + s].updateMatrixWorld(true)
@@ -274,7 +278,8 @@ export class Actor {
     const j = Math.floor(t / 2.7 + this.seed * .37), f = (t / 2.7 + this.seed * .37 - j) * 2.7, at = .4 + 1.6 * noise(j * 5.7, this.seed), lid = q => q < -.067 ? 0 : q < 0 ? smooth(-.067, 0, q) : q < .04 ? 1 : 1 - smooth(.04, .19, q), bl = lid(f - at), twice = noise(j * 9.1, 3) > .7 ? lid(f - at - .34) : 0, rest = t > this.stage.T - .8 || this.events.mood.some(([m]) => t > m - .1 && t < m + .7), shut = this.stage.calm || rest ? c.blink : clamp(Math.max(bl, twice, c.blink))
     const merry = c.merry ?? 0
     for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.2, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.06, shut), M[1] * .3 * (1 - shut * .7)) }
-    for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, M[1]) * size * .22, (M[0] * .5 - Math.max(0, M[1]) * .3 + talk * .12) * size, 0)) }, th * .35 + (b.userData.raise ?? 0))).sub(H); b.rotation.z = side * M[1] * 26 * rad }
+    const tilt = M[1] > .3 ? M[1] : M[1] - clamp((this.down ?? 0) - .1, 0, .45) * .9 // seen from above, level brows would look angry
+    for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, tilt) * size * .22, (M[0] * .5 - Math.max(0, tilt) * .3 + talk * .12) * size, 0)) }, th * .35 + (b.userData.raise ?? 0))).sub(H); b.rotation.z = side * tilt * 26 * rad }
     let blow = 0; for (const [a, b] of this.events.breath) blow = Math.max(blow, smooth(a - .2, a, t) * smooth(b + .25, b, t))
     const open = Math.max(blow * .7, M[5] * (1 - .5 * talk), talk * .8, c.mouth), round = talk > .05 ? noise(t * 7, this.seed) : .5, w = this.shape = Object.fromEntries(SHAPES.map(n => [n, 0]))
     if (this.bones.jaw) this.bones.jaw.rotation.x = open * 24 * rad
@@ -312,13 +317,13 @@ export const ACTS = {
     if (high && J.legL) { c.long = .16 * high * w; c.hips.y += c.L * .16 * high * w; c.hips.z += c.L * .1 * w; for (const s of ['L', 'R']) c.foot['leg' + s] = { p: [J['foot' + s][0], J['foot' + s][1] + c.L * .13 * high, J['foot' + s][2]], a: 34 * high, w } } /* up on the toes */ if (a.both) c.arm[a.hand === 'L' ? 'R' : 'L'] = { ...c.arm[a.hand] } } },
   pickup: { time: 1.8, low: .4, f: (c, w, u, a) => { // the knees fold only as far as short legs can, and the back does the rest
     const J = c.actor.def.joints, short = c.L < c.actor.height * .3, p = a.at ? c.actor.stage.point(a.at, c.t, true) : null, h = c.actor.s('h', c.t), far = c.actor.height * .2 * c.S, R = c.actor.root.position
-    c.hips.y -= c.L * (short ? .26 : .42) * w; c.hips.z -= c.L * .2 * w; c.rot('hips', (short ? 40 : 28) * w); c.rot('chest', (short ? 34 : 28) * w); c.rot('head', -16 * w)
-    c.arm[a.hand] = c.quad ? { local: [0, -.95, .3], w } : { world: p ?? new V3(R.x + Math.sin(h) * far, R.y + .03, R.z + Math.cos(h) * far), w, stretch: 1.25 } } },
+    c.hips.y -= c.L * (short ? .5 : .42) * w; c.hips.z -= c.L * .2 * w; c.rot('hips', (short ? 24 : 28) * w); c.rot('chest', 28 * w)
+    c.arm[a.hand] = c.quad ? { local: [0, -.95, .3], w } : { world: p ?? new V3(R.x + Math.sin(h) * far, R.y + .03, R.z + Math.cos(h) * far), w, stretch: short ? 1.7 : 1.25 } } },
   cheer: { time: 2, f: (c, w, u) => { both(c, (s, k) => { grip(c, s, [1.25, 1.35, .8], w); c.arm[s] = { local: [k * .62, .74, .16], shake: [0, .08 * Math.sin(u * 13), 0], w } }); c.rot('chest', -7 * w); c.hips.y += c.L * .1 * Math.abs(Math.sin(u * 6.5)) * w; c.air = 1 } },
   clap: { time: 2, f: (c, w, u) => both(c, (s, k) => { c.arm[s] = { local: [-k * (.28 - .2 * Math.abs(Math.sin(u * 9))), -.2, .62], w } }) },
   shrug: { time: 1.5, f: (c, w) => { both(c, (s, k) => { grip(c, s, [-.02, 0, -.35], w); c.arm[s] = { local: [k * .5, -.42, .5], w } }); c.rot('head', 0, 0, 9 * w) } },
   think: { time: 2.4, f: (c, w, u, a) => { const k = a.hand === 'L' ? 1 : -1; c.arm[a.hand] = { local: [-k * .28, .16, .42], w }; c.rot('head', -4 * w, 0, k * 8 * w) } },
-  hug: { time: 2.4, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .05, -.12, .8], w } }); c.rot('chest', 8 * w); c.rot('head', 6 * w, 0, 8 * w); c.blink = Math.max(c.blink, w) } },
+  hug: { time: 2.4, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .05, -.12, .8], w } }); c.rot('chest', 8 * w); c.rot('head', 6 * w, 0, 8 * w); if (c.actor.moodAt(c.t)[4] > .1) c.merry = Math.max(c.merry ?? 0, w); else c.blink = Math.max(c.blink, w) } },
   give: { time: 2, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .16, -.22, .82], w } }); c.rot('chest', 6 * w) } },
   blow: { time: 1.4, f: (c, w, u, a) => { // a whistle, a horn, a dandelion: breathe in, then blow with round cheeks
     const T = a.for, go = smooth(.26 * T, .36 * T, u) * (1 - smooth(.8 * T, .95 * T, u)); grip(c, a.hand, [.9, .35, .55], w); if (!c.quad) c.arm[a.hand] = { local: [0, .1, .6], mouth: .085, w, pole: [a.hand === 'L' ? 1.2 : -1.2, -.45, -.1] }
@@ -329,8 +334,11 @@ export const ACTS = {
   shake: { time: 1.3, f: (c, w, u) => c.rot('head', 0, 20 * w * Math.sin(u * 11)) },
   tilt: { time: 2, f: (c, w) => c.rot('head', 0, 0, 16 * w) },
   bow: { time: 1.8, low: .3, f: (c, w) => { c.rot('hips', 30 * w); c.rot('chest', 22 * w); c.gaze = w } },
-  laugh: { time: 2, f: (c, w, u) => { const s = Math.sin(u * 19); c.rot('chest', (-7 + 4 * s) * w); c.rot('head', (-11 + 4 * s) * w); c.hips.y += .015 * c.L * s * w; c.mouth = .6 * w * (.75 + .25 * s); c.blink = Math.max(c.blink, .75 * w) } },
+  laugh: { time: 2, f: (c, w, u) => { const s = Math.sin(u * 19); c.rot('chest', (-7 + 4 * s) * w); c.rot('head', (-11 + 4 * s) * w); c.hips.y += .015 * c.L * s * w; c.mouth = .6 * w * (.75 + .25 * s); c.merry = Math.max(c.merry ?? 0, w) } }, // the eyes close from below, into two happy arcs
   cry: { time: 3, low: .1, f: (c, w, u) => { c.rot('head', 20 * w); c.rot('chest', (10 + 2.5 * Math.sin(u * 13)) * w); if (!c.quad) both(c, (s, k) => { c.arm[s] = { local: [-k * .2, .28, .4], w } }); c.blink = Math.max(c.blink, .9 * w) } },
+  startle: { time: .8, f: (c, w, u, a) => { // a small jump back with the ears up; what is in the hand is held away
+    const T = a.for, k = smooth(0, .09, u) * (1 - smooth(.4 * T, T, u)), up = Math.sin(clamp(u / .24) * Math.PI); c.hips.y += c.L * (.16 * up - .1 * k); c.hips.z -= c.L * .3 * k; c.rot('chest', -11 * k); c.rot('head', -7 * k); if (up > .02) c.air = 1
+    for (const [s, e] of [['L', 1], ['R', -1]]) { c.rot('ear' + s, -9 * k, 0, -e * 7 * k); if (!c.quad) c.arm[s] = { local: [e * .34, -.02, .62], w: k * .85 } } } },
   tremble: { time: 2, f: (c, w, u) => { c.hips.x += .012 * c.L * Math.sin(u * 47) * w; c.rot('head', 1.5 * Math.sin(u * 53) * w, 1.5 * Math.sin(u * 41) * w); c.hips.y -= .08 * c.L * w } },
   jump: { time: 1, f: (c, w, u, a) => { const T = a.for, n = u / T, up = clamp((n - .22) / .56), H = (a.high ?? .8) * c.L; c.hips.y += n < .22 || n > .78 ? -c.L * .24 * Math.sin((n < .22 ? n / .22 : (1 - n) / .22) * Math.PI) : 0; const y = 4 * up * (1 - up) * H; c.actor.root.position.y += y * c.S; c.air = 1; if (!c.quad) both(c, s => c.rot('arm' + s, -70 * Math.sin(up * 3.14))) } },
   sit: { time: 1e6, low: .28, f: (c, w, u, a) => { const J = c.actor.def.joints, seat = a.on !== undefined ? a.on / c.S : c.quad ? 0 : .02

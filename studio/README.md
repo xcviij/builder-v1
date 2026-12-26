@@ -88,7 +88,10 @@ Repairs that worked become advice for later films. The **Crew** tab shows every 
 
 Under **Look**, choose what everything is made of: feature film, natural, plush toys, needle felt, clay, vinyl toys, picture
 book, chibi or low poly. Each has its own proportions, eyes, materials and way of moving. Combine it with any of the eight styles,
-or describe your own under *style details*.
+or pick **Your own** and describe any other: "knitted animals in a felt world", "carved wooden toys", "painted porcelain". An
+art director turns your words into a design type, an inspector checks it on a sample cast, and it then applies to every character,
+place and scene. In **Settings** you can move its sliders, swap its materials (knit, velvet, porcelain, paper, wood and more) and
+redraw all scenes for free.
 
 ### Change anything
 

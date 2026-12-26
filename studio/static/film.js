@@ -239,7 +239,7 @@ function soundTab(p) {
         <label class="level"><input type="range" name="${k}" min="0" max="2" step="0.05" value="${p.levels[k] ?? 1}" aria-label="${l} loudness"><output class="small">${Math.round((p.levels[k] ?? 1) * 100)}%</output></label></div>`).join('')}
         <div><button>Save loudness</button></div></form>`)}</section>
     ${three(p) ? `<section class="panel stack"><h2>Music</h2><p class="soft small">Claude writes the score note by note, to fit each scene. Recorded instruments play it on this computer.</p>
-      <div data-slot="score" data-id="score"><template><form id="wish" class="stack"><label class="field"><span>What the music should always be like</span><input type="text" name="wish" maxlength="600" placeholder="A sea shanty feel, with accordion and fiddle" value="${esc(p.score.wish)}"></label><div><button>Save</button></div></form></template></div></section>` : ''}
+      <div data-slot="score" data-id="score"><template><form id="wish" data-part="score/score" class="stack"><label class="field"><span>What the music should always be like</span><input type="text" name="wish" maxlength="600" placeholder="A sea shanty feel, with accordion and fiddle" value="${esc(p.score.wish)}"></label><div><button>Save</button></div></form></template></div></section>` : ''}
     <section class="panel stack"><h2>Voices</h2>${work(`<form id="voices" class="stack"><div class="grid tight">
       <label class="field"><span>Voice engine</span><select name="engine-voice">${engineOptions('voice', p.engines.voice)}</select></label>
       <label class="field"><span>Narrator</span><select name="narrator">${Object.entries(voices).map(([v, l]) => option(v, l, v === p.narrator)).join('')}</select></label>
@@ -257,7 +257,7 @@ async function crewLog(p) {
   if (!rows.length) { box.innerHTML = '<p class="soft">Nothing yet. The crew writes down every step here as soon as it starts.</p>'; return; }
   const jobs = new Map();
   for (const e of rows) { const k = `${e.work}/${e.run}`; if (!jobs.has(k)) jobs.set(k, []); jobs.get(k).push(e); }
-  const title = w => { const [kind, id] = w.split(':'); return kind === 'score' ? 'Music' : kind === 'scene' ? `Scene ${p.scenes.findIndex(s => s.id === id) + 1 || '(removed)'}` : [...p.characters, ...p.places].find(x => x.id === id)?.name ?? 'Removed'; };
+  const title = w => { const [kind, id] = w.split(':'); return kind === 'score' ? 'Music' : kind === 'look' ? 'Design type' : kind === 'scene' ? `Scene ${p.scenes.findIndex(s => s.id === id) + 1 || '(removed)'}` : [...p.characters, ...p.places].find(x => x.id === id)?.name ?? 'Removed'; };
   box.innerHTML = [...jobs.values()].reverse().map((list, i) => `<details class="panel job" ${i ? '' : 'open'}><summary><b>${esc(title(list[0].work))}</b> <span class="soft small">${count(list.length, 'step')}, ${new Date(list[0].t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></summary>
     <ol class="log">${list.map(e => `<li class="${esc(e.role)}"><b>${esc(e.who)}</b><div><p>${esc(e.text)}</p>
       ${e.picture ? `<a href="/media/${p.id}/${e.picture}" target="_blank"><img alt="What was seen" loading="lazy" src="/media/${p.id}/${e.picture}"></a>` : ''}
@@ -282,7 +282,9 @@ function lookTab(p) {
     ${field('Movement for new scenes', `<select name="engine-video">${engineOptions('video', p.engines.video)}</select>`)}
     ${field('Caption style', `<select name="caption_style">${picks(c.captions, p.caption_style)}</select>`)}
     <div class="stack">${[['captions', 'Show captions'], ['music', 'Add music'], ['sounds', 'Add sounds']].map(([k, l]) => `<label class="check"><input type="checkbox" name="${k}" ${p[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
-    </div><p class="gap"><button>Save settings</button></p></form>`)}</section>`;
+    </div><p class="gap"><button>Save settings</button></p></form>`)}</section>
+    ${t && p.design === 'own' ? `<section class="panel stack"><h2>Your design type</h2><p class="soft small">It applies to every character, place and scene. Changing it never needs new models, so all scenes can be drawn again for free.</p>
+      <div data-slot="look" data-id="look"><template><form id="wish" data-part="look/look" class="stack"><label class="field"><span>What everything should be made of and look like</span><textarea name="wish" maxlength="600" placeholder="Carved wooden toys with painted faces, in a world of felt and paper">${esc(p.look.wish)}</textarea></label><div><button>Save</button></div></form></template></div></section>` : ''}`;
 }
 
 // ---------------------------------------------------------------- what the buttons do
@@ -312,7 +314,7 @@ app.addEventListener('submit', ev => {
     if (f.id === 'words') return api(`${base}/scenes/${item}`, 'PATCH', sceneForm(f));
     if (d.line) return api(`${base}/scenes/${d.line}`, 'PATCH', { narration: f.narration.value, visual: f.visual.value });
     if (d.place !== undefined) return api(`${base}/places/${d.place}`, 'PATCH', { look: f.look.value });
-    if (f.id === 'wish') return api(`${base}/parts/score/score`, 'PATCH', { wish: f.wish.value });
+    if (f.id === 'wish') return api(`${base}/parts/${d.part}`, 'PATCH', { wish: f.wish.value });
     if (f.id === 'levels') return api(base, 'PATCH', { levels: Object.fromEntries($$('input', f).map(x => [x.name, +x.value])) });
     if (f.id === 'voices') return api(base, 'PATCH', { engines: { ...p.engines, voice: f['engine-voice'].value }, narrator: f.narrator.value, voice_speed: +f.voice_speed.value,
       ...(f.mood?.value && f.mood.value !== p.chapters[0]?.mood && { mood: f.mood.value }) });

@@ -52,6 +52,10 @@ TUNE = {"plan": "", "title": "Pier", "sections": [
         {"instrument": "cello", "level": .6, "pan": -.2, "notes": "C3:4 | A2:4 | F2:4 | G2:4 | C3:4 | A2:4 | F2:4 | C3:4"}]}]}
 
 
+TOYS = {"plan": "", "name": "Wooden toys", "note": "Carved and painted.", "base": "vinyl", "eyes": "button", "shading": "soft", "body": [{"setting": "head", "value": 1.1}],
+        "materials": [{"what": "bodies", "made_of": "wood"}], "finish": []}
+
+
 @pytest.fixture
 def crew(monkeypatch):
     """Plays Claude. `crew.replies` may hold special answers, used first, by role."""
@@ -76,6 +80,8 @@ def crew(monkeypatch):
             return check({"reason": "", "better": "same"})
         if role == "composer":
             return check(json.loads(json.dumps(TUNE)))
+        if role == "art director":
+            return check(json.loads(json.dumps(TOYS)))
         return check({"plan": "", "code": {"character designer": HERO.replace("COLOR", "#c33" if "Ada" in what else "#36c"), "set builder": SET, "director and animator": ACT}[role]})
     monkeypatch.setattr(claude, "ask", ask)
     monkeypatch.setattr(theatre, "prepare", lambda say=None: None)
@@ -117,6 +123,28 @@ def test_a_film_in_3d_builds_each_part_once_and_changes_are_free(client, crew): 
     q = finish(client, p.id, 120)
     after = {s["id"]: s["chosen"]["clip"] for s in q["scenes"]}
     assert q["status"] == "ready" and crew.asked == [] and [k for k in before if before[k] != after[k]] == ["a"]
+
+
+def test_a_design_type_in_your_own_words(client, crew):  # noqa: F811
+    p = cast_film(engines=THREE_D, care="quick", design="own")
+    p.look.wish = "carved wooden toys"
+    server.store.add(p)
+    base = f"/api/projects/{p.id}"
+    client.post(f"{base}/build", json={"approve": 19})
+    q = finish(client, p.id, 300)
+    assert (q["status"], q["error"], q["warnings"], q["design_name"]) == ("ready", "", [], "Wooden toys")
+    assert crew.asked[0] == ("art director", "the design type") and "carved wooden toys" in crew.messages[0]
+    assert all(s["design"]["name"] == "Wooden toys" for s in crew.drawn)
+    asked, look = len(crew.asked), f"{base}/parts/look/look"
+    d = client.get(look).json()
+    assert {"base", "materials.bodies", "body.head", "finish.blur"} <= {c["id"] for c in d["controls"]} and '"wood"' in d["code"]
+    client.patch(look, json={"tweaks": {"materials.bodies": "knit", "body.head": 99, "finish.nonsense": 1}})
+    q = finish(client, p.id, 120)
+    assert client.get(look).json()["tweaks"] == {"materials.bodies": "knit", "body.head": 1.6} and all(s["stale"] for s in q["scenes"])  # every clip can be drawn again, free
+    client.post(f"{look}/code", json={"code": d["code"].replace("wood", "lava")})
+    assert "lava" in finish(client, p.id, 120)["error"] and len(client.get(look).json()["versions"]) == 1
+    assert len(crew.asked) == asked  # no word to Claude for any of this
+    assert client.get(f"{look}/stage").json()["spec"]["design"]["tweaks"]["materials.bodies"] == "knit"
 
 
 @pytest.mark.parametrize("style", sorted(catalog.STYLES))

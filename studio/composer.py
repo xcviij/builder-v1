@@ -12,7 +12,7 @@ import re
 import numpy as np
 from PIL import Image, ImageDraw
 
-from . import catalog, crew, film, sampler
+from . import catalog, config, crew, film, sampler
 from .engines import EngineError, lines
 from .media import RATE, write_wav
 from .render3d import SceneError
@@ -356,8 +356,8 @@ def _save(p: Project, code: str, take: Take) -> None:
     data, (starts, talk) = _load(code, len(p.scenes)), timing(p)
     faults, facts = measure(data, starts, talk)
     write_wav(p.dir / take.file, perform(data, starts, sampler.font()))
-    (p.dir / take.file).with_suffix(".jpg").write_bytes(picture(data, starts, talk))
-    (p.dir / take.file).with_suffix(".json").write_text(json.dumps({"score": data, "faults": faults, "facts": facts, "starts": starts}, ensure_ascii=False), encoding="utf-8")
+    config.put((p.dir / take.file).with_suffix(".jpg"), picture(data, starts, talk))
+    config.put((p.dir / take.file).with_suffix(".json"), json.dumps({"score": data, "faults": faults, "facts": facts, "starts": starts}, ensure_ascii=False))
     take.duration = round(starts[-1], 2)
 
 

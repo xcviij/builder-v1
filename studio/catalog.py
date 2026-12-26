@@ -140,6 +140,7 @@ DESIGNS = {
     "chibi": ("Chibi", "Two heads tall with enormous bright eyes and tiny features. Goes well with the Anime look."),
     "lowpoly": ("Low poly", "Crisp folded-paper facets and flat color. Clean and modern."),
 }
+OWN_DESIGN = ("Your own", "Describe any material, toy, craft or drawing style. Claude's art director turns it into a design type that you can adjust.")
 
 MODES = {
     "free": {"label": "Free", "blurb": "AI pictures with 3D camera moves. Characters vary from scene to scene",
@@ -213,6 +214,7 @@ def default_narrator(voice_engine: str) -> str:
 
 
 SCORE_COST = .35  # Claude writing the music, note by note
+LOOK_COST = .25  # a design type of your own, inspected and repaired
 MAX_STRETCH = 1.35  # how far a clip may be slowed to fill its scene before it looks odd
 
 
@@ -273,7 +275,7 @@ def clip_minutes(engines: dict, seconds: float) -> float:
     return VIDEO[engines["video"]].get("minutes", 0.5)
 
 
-def estimate_new(engines: dict, scenes: int, scene_seconds: float, care: str = "careful", draw: float | None = None) -> dict:
+def estimate_new(engines: dict, scenes: int, scene_seconds: float, care: str = "careful", draw: float | None = None, look: bool = False) -> dict:
     """Price a film before it is written, as a likely cost and a spending limit."""
     text = "x" * int(max(1.0, scene_seconds - PAUSE) * CHARS_PER_SECOND)
     art = IMAGES[engines["image"]]
@@ -285,7 +287,7 @@ def estimate_new(engines: dict, scenes: int, scene_seconds: float, care: str = "
     likely = writer_cost(engines["writer"], scenes) + extras + scenes * (
         image_cost(engines["image"]) * crew + clip + voice_cost(engines["voice"], text))
     if engines["image"] == "claude-3d":
-        likely += SCORE_COST * crew
+        likely += (SCORE_COST + LOOK_COST * look) * crew
     # Scenes can run long and step up to the next clip length, so leave headroom.
     return {"likely": round(likely, 4), "limit": math.ceil(likely * 1.6 * 10) / 10 if likely else 0.0,
             "minutes": round(minutes(engines, scenes, scenes * scene_seconds, crew, draw), 1)}
@@ -321,7 +323,7 @@ def public() -> dict:
         "engines": groups,
         "modes": MODES,
         "styles": {k: v[0] for k, v in STYLES.items()},
-        "designs": {k: list(v) for k, v in DESIGNS.items()},
+        "designs": {k: list(v) for k, v in {**DESIGNS, "own": OWN_DESIGN}.items()},
         "care": {k: {"label": v["label"], "blurb": v["blurb"], "cost": CARE[k]} for k, v in crew.CARE.items()},
         "quality": {k: {"label": v["label"], "blurb": v["blurb"]} for k, v in blender.QUALITY.items()},
         "narrators": {e: {v: t[0] for v, t in vs.items()} for e, vs in NARRATORS.items()},

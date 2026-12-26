@@ -209,6 +209,24 @@ def cast_film(**over):
         Scene(id="c", narration="Three.", visual="An empty sea")], **over})
 
 
+def test_a_file_is_never_seen_half_written(tmp_path):
+    path, words, stop, bad = tmp_path / "a.json", json.dumps(["x" * 1000] * 2000), threading.Event(), []
+    config.put(path, words)
+
+    def reader():
+        while not stop.is_set():
+            if path.read_text(encoding="utf-8") != words:
+                bad.append(1)
+
+    t = threading.Thread(target=reader)
+    t.start()
+    for _ in range(60):
+        config.put(path, words)
+    stop.set()
+    t.join()
+    assert not bad and [x.name for x in tmp_path.iterdir()] == ["a.json"]
+
+
 def test_a_look_is_always_sent_even_if_the_writer_forgot_to_list_the_character():
     p = cast_film()
     assert all(not s.characters for s in p.scenes)

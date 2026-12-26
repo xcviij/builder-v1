@@ -11,7 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import catalog, claude, film, media, puppet
+from . import catalog, claude, config, film, media, puppet
 from .engines import EngineError, lines, style_of
 from .store import Character, Project, Scene, Take
 
@@ -244,7 +244,7 @@ def _load(path: Path) -> dict:
 
 
 def _save(path: Path, data: dict) -> None:
-    path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    config.put(path, json.dumps(data, ensure_ascii=False))
 
 
 def _jpg(frame: np.ndarray, width: int = 1024) -> bytes:
@@ -255,7 +255,7 @@ def _jpg(frame: np.ndarray, width: int = 1024) -> bytes:
 
 
 def _write_jpg(frame: np.ndarray, dest: Path) -> None:
-    dest.write_bytes(cv2.imencode(".jpg", cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 94])[1].tobytes())
+    config.put(dest, cv2.imencode(".jpg", cv2.cvtColor(frame, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 94])[1].tobytes())
 
 
 # ---------------------------------------------------------------- characters and places

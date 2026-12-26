@@ -5,7 +5,7 @@ const MOODS = ['neutral', 'happy', 'joy', 'sad', 'angry', 'afraid', 'worried', '
 const ACTS = ['wave', 'point', 'cheer', 'clap', 'shrug', 'think', 'hug', 'give', 'hips', 'cover', 'nod', 'shake', 'bow', 'laugh', 'cry', 'jump', 'sit', 'crouch', 'fall', 'dance', 'eat', 'stretch'];
 const ASK = {
   character: 'Make the ears bigger and give her a red raincoat', place: 'Make it night, with lit windows and light rain on the ground',
-  scene: 'Start closer on his face, and let her run in from the left', score: 'Slower and warmer, led by a cello',
+  scene: 'Start closer on his face, and let her run in from the left', score: 'Slower and warmer, led by a cello', look: 'Bigger eyes, and make the houses of paper',
 };
 
 /** Build the panel. `extra` is shown above the other tools, and `done` gets the project after every change. */
@@ -34,7 +34,7 @@ export async function openPart(box, p, kind, id, { extra = '', done }) {
         <p class="soft small">About ${usd(price)}, never more than ${usd(most)}. The version you have is kept.</p></div>
       ${built && three ? `<div class="stack tight-stack"><div class="between"><h3>Adjust it yourself</h3><span class="soft small">Free</span></div><div data-part="sliders">${sliders(d)}</div>
         <div class="actions" data-part="save-row" hidden><button class="primary" data-part="save">Keep these settings</button><button class="quiet" data-part="undo">Undo</button></div></div>` : ''}
-      ${built ? `<details class="code"><summary>${three ? 'Program' : 'Written score'}</summary><p class="soft small">${three ? 'This is the JavaScript that Claude wrote. You can change it. If it does not run, nothing is replaced.'
+      ${built ? `<details class="code"><summary>${kind === 'look' ? 'All values' : three ? 'Program' : 'Written score'}</summary><p class="soft small">${kind === 'look' ? 'The design type as the art director wrote it. If a value is not possible, you are told which one, and nothing is replaced.' : three ? 'This is the JavaScript that Claude wrote. You can change it. If it does not run, nothing is replaced.'
         : 'Notes are pitch:length, bars are divided by |. If something does not add up, you are told where, and nothing is replaced.'}</p>
         <textarea spellcheck="false" data-part="code" aria-label="Code">${esc(d.code)}</textarea><div><button data-part="try">Try my version</button></div></details>` : ''}
       </fieldset></fieldset></div>`;
@@ -85,17 +85,17 @@ function wire(box, p, kind, id, d, { base, most, done }) {
   const load = keep => {
     if (!stage) return;
     const spec = structuredClone(stage.spec);
-    if (kind === 'character') spec.cast[stage.name].tweaks = now; else if (kind === 'place') spec.tweaks = now; else spec.direct = now;
-    say({ type: 'load', kind, spec, keep, at });
+    if (kind === 'look') spec.design.tweaks = now; else if (kind === 'character') spec.cast[stage.name].tweaks = now; else if (kind === 'place') spec.tweaks = now; else spec.direct = now;
+    say({ type: 'load', kind: kind === 'look' ? 'scene' : kind, spec, keep, at });
   };
   const onMessage = e => {
     if (!frame?.isConnected) return removeEventListener('message', onMessage);
     if (e.source !== frame.contentWindow || e.data?.from !== 'stage') return;
     const m = e.data;
     if (m.type === 'ready') load();
-    if (m.type === 'loaded') { live.classList.add('on'); length = m.duration; const s = $('[data-part=seek]', box); if (s) s.max = length; }
+    if (m.type === 'loaded') { live.classList.add('on'); if (kind === 'look') say({ type: 'play', on: true }); length = m.duration; const s = $('[data-part=seek]', box); if (s) s.max = length; }
     if (m.type === 'time') tick(+m.t || 0);
-    if (m.type === 'ended') setPlaying(false);
+    if (m.type === 'ended' && kind === 'scene') setPlaying(false);
     if (m.type === 'free' && kind === 'scene') setFree(true);
     if (m.type === 'error') toast(`The live view stopped: ${String(m.text).slice(0, 200)}`);
   };

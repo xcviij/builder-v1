@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import uuid
 from pathlib import Path
 
 PACKAGE = Path(__file__).parent
@@ -25,6 +26,16 @@ KEYS = {
 }
 
 _lock = threading.Lock()
+
+
+def put(path: Path, data: str | bytes) -> None:
+    """Write a file in one step, so that nobody who opens it at the same moment reads half of it."""
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _keys_file() -> Path:

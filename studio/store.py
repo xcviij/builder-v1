@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import random
 import re
 import shutil
@@ -16,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from . import config
 
-Kind = Literal["image", "clip", "voice", "portrait", "set", "score"]
+Kind = Literal["image", "clip", "voice", "portrait", "set", "score", "design"]
 
 
 class Take(BaseModel):
@@ -107,6 +106,13 @@ class Score(Holder):
     wish: str = ""  # what the music should be like, in the person's words
 
 
+class Look(Holder):
+    """A design type of the film's own."""
+    model_kind: ClassVar[str] = "design"
+    id: str = "look"
+    wish: str = ""  # what it should be like, in the person's words
+
+
 class Chapter(BaseModel):
     title: str = ""
     mood: str = "calm"
@@ -120,7 +126,7 @@ class Project(BaseModel):
     verbatim: bool = False
     title: str = "Untitled"
     style: str = "storybook"
-    design: str = "film"  # what characters and places are made of, for 3D films
+    design: str = "film"  # what characters and places are made of, for 3D films. "own" uses `look`
     care: str = "careful"  # how thorough Claude's crew is
     renderer: Literal["quick", "film"] = "quick"  # quick draws in a browser, film uses Blender
     quality: Literal["draft", "good", "best"] = "good"
@@ -146,6 +152,7 @@ class Project(BaseModel):
     characters: list[Character] = Field(default_factory=list)
     places: list[Place] = Field(default_factory=list)
     score: Score = Field(default_factory=lambda: Score())
+    look: Look = Field(default_factory=lambda: Look())
     levels: dict[str, float] = Field(default_factory=dict)  # voice, music, effects, places: 1 is normal
     chapters: list[Chapter] = Field(default_factory=list)
     planned: bool = False  # cast, places and chapters exist
@@ -221,9 +228,7 @@ class Store:
     def save(self, p: Project) -> None:
         with self.lock:
             p.dir.mkdir(parents=True, exist_ok=True)
-            tmp = p.dir / "project.tmp"
-            tmp.write_text(json.dumps(p.model_dump(), ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(tmp, p.dir / "project.json")
+            config.put(p.dir / "project.json", json.dumps(p.model_dump(), ensure_ascii=False, indent=1))
 
     def add(self, p: Project) -> None:
         with self.lock:

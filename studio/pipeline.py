@@ -75,6 +75,10 @@ def needs_score(p: Project) -> bool:
     return p.music and p.engines["image"] == "claude-3d" and p.engines["writer"] == "claude" and not p.score.take("score")
 
 
+def needs_look(p: Project) -> bool:
+    return p.engines["image"] == "claude-3d" and p.design == "own" and not p.look.model
+
+
 def needs_clip(p: Project, s: Scene) -> bool:
     c = s.take("clip")
     if c and s.locked:
@@ -89,7 +93,7 @@ def quote(p: Project) -> dict:
     e = p.engines
     if not p.written:
         n, seconds = writing.shape(p)
-        return catalog.estimate_new(e, n, seconds, p.care, draw_minutes(p, n * (seconds + film.FADE)))
+        return catalog.estimate_new(e, n, seconds, p.care, draw_minutes(p, n * (seconds + film.FADE)), needs_look(p))
     likely, pictures, seconds, drawing_time = 0.0, 0, 0.0, 0.0
     for s in p.scenes:
         needed = film.clip_seconds(p, s)
@@ -108,8 +112,7 @@ def quote(p: Project) -> dict:
     if "place" in catalog.IMAGES[e["image"]]:
         places = len({s.place or s.id for s in p.scenes if not s.take("image") and not CREWS[e["image"]].has_place(p, s)})
         likely += places * catalog.crew_cost(e["image"], "place", p.care)
-    if needs_score(p):
-        likely += catalog.SCORE_COST * catalog.CARE[p.care]
+    likely += (catalog.SCORE_COST * needs_score(p) + catalog.LOOK_COST * needs_look(p)) * catalog.CARE[p.care]
     crew = catalog.CARE[p.care] if e["image"] == "claude-3d" else 1
     minutes = ((pictures + portraits + places * (e["image"] == "claude-3d")) * catalog.IMAGES[e["image"]].get("minutes", .08) * crew
                + drawing_time + .3 + seconds / 60 * .7)
@@ -287,6 +290,14 @@ class Studio:
         take.cost = round(spend.total, 5)
         return self._keep(p, place, take)
 
+    def imagine(self, p: Project, cancelled, note: str = "") -> Take:
+        """Have Claude design what the film's world is made of."""
+        self._unlocked(p.look, "The design type")
+        take, spend = self._blank(p, "design", "claude-3d"), Spend(self.store, p)
+        theatre.imagine(p, take, spend, cancelled, note)
+        take.cost = round(spend.total, 5)
+        return self._keep(p, p.look, take)
+
     def compose(self, p: Project, cancelled, note: str = "") -> Take:
         """Have Claude write the music."""
         self._unlocked(p.score, "The music")
@@ -421,6 +432,9 @@ class Studio:
             theatre.prepare(lambda text: self._step(p, "cast", text, 0))
             if p.renderer == "film":
                 self.fetch_blender(p, cancelled)
+        if needs_look(p):
+            self._step(p, "cast", "Designing the look", .03)
+            self.imagine(p, cancelled)
         # One at a time, so each portrait can follow the art style of the one before.
         self._each(p, "cast", "Drawing the cast", missing_portraits(p),
                    lambda c: self.draw(p, c, use["image"], cancelled), 1, cancelled)

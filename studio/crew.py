@@ -24,9 +24,9 @@ from .render3d import SceneError
 ROLES = {
     "writer": "Story writer", "designer": "Character designer", "builder": "Set builder", "director": "Director and animator",
     "composer": "Composer", "sounds": "Sound designer", "face": "Face inspector", "design": "Design inspector", "set": "Set inspector",
-    "shots": "Shot inspector", "music": "Music inspector", "repair": "Repair artist", "judge": "Judge", "checks": "Automatic checks", "lead": "Crew lead",
+    "shots": "Shot inspector", "music": "Music inspector", "artist": "Art director", "look": "Style inspector", "repair": "Repair artist", "judge": "Judge", "checks": "Automatic checks", "lead": "Crew lead",
 }
-MAKER = {"character": "designer", "place": "builder", "scene": "director", "music": "composer", "sounds": "sounds"}
+MAKER = {"character": "designer", "place": "builder", "scene": "director", "music": "composer", "sounds": "sounds", "look": "artist"}
 
 # How thorough the crew is. The catalog knows what each level costs.
 CARE = {
@@ -96,13 +96,24 @@ FAULTS = {
         "notes_clash": "Notes clash with the harmony without resolving",
         "ending_weak": "The music stops instead of ending",
     },
+    "look": {
+        "not_as_described": "The pictures do not show the world that was described",
+        "materials_unclear": "You cannot tell at a glance what things are made of",
+        "face_unsettling": "With these eyes, sizes and materials a face looks creepy, blank or hard",
+        "blends_together": "Characters do not stand out from the set, or everything is the same material",
+        "worlds_apart": "Characters and set look as if they came from two different films",
+        "proportions_off": "Heads, features, legs or ears are too big or too small for this kind of figure",
+        "finish_wrong": "Outlines, texture, blur, contrast or color are too strong, too weak or fight each other",
+        "looks_cheap": "It looks like an unfinished computer model and not like a finished film",
+    },
 }
-INSPECTORS = {"character": ["face", "design"], "place": ["set"], "scene": ["shots"], "music": ["music"], "sounds": []}
+INSPECTORS = {"character": ["face", "design"], "place": ["set"], "scene": ["shots"], "music": ["music"], "sounds": [], "look": ["look"]}
 ANGLES = {
     "character": "Go for the most appealing and memorable design you can think of that is not the obvious one: another silhouette, other proportions, another signature detail. Keep every detail the description names.",
     "place": "Take a different route from the obvious one: another landmark, another layout, another time of day that suits the mood.",
     "scene": "Take a different route from the obvious one: other shots, another way to stage it, one surprising but fitting detail.",
     "music": "Take a different route from the obvious one: another rhythm, other lead instruments, another shape of melody.",
+    "look": "Take a different route from the obvious one: another base type, other materials for characters and world, bolder proportions.",
 }
 
 CODE = {"type": "object", "additionalProperties": False, "required": ["plan", "code"], "properties": {"plan": {"type": "string"}, "code": {"type": "string"}}}
@@ -146,6 +157,7 @@ felt and picture book, small black button eyes are right, and are not a fault. M
     "design": "The standard: a character ready for the lead in a finished animated feature of the named design type, recognisable by its outline and true to its description.",
     "set": "The standard: a set from a finished animated feature of the named design type. Soft focus in the distance is intended.",
     "shots": "The standard: a scene from a finished animated feature. The pictures of one shot follow each other in time. The measured facts are reliable: report each fault they name.",
+    "look": "The standard: the look of a finished animated feature or a prize-winning animated short made in exactly this way. You judge the design type, not the characters' clothes or the layout of the set, which are only examples.",
     "music": "The standard: the score of a finished animated short. You read the notes, with measurements made from the played recording.",
 }
 
@@ -220,10 +232,10 @@ class Log:
         event = {"id": eid, "t": round(time.time(), 1), "run": self.run, "work": self.work, "kind": self.kind, "role": role, "who": ROLES.get(role, role), "text": text[:1200], **more}
         if picture:
             event["picture"] = f"crew/{eid}.jpg"
-            (self.folder / event["picture"]).write_bytes(picture)
+            config.put(self.folder / event["picture"], picture)
         if code:
             event["code"] = f"crew/{eid}.js"
-            (self.folder / event["code"]).write_text(code, encoding="utf-8")
+            config.put(self.folder / event["code"], code)
         with self._lock, (self.folder / "crew" / "log.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(event, ensure_ascii=False) + "\n")
         return eid
@@ -268,7 +280,7 @@ def learn(kind: str, issue: Issue) -> None:
         entry["count"] += 1
         entry["how"] = f"{issue.seen} What fixed it: {issue.change}"[:400]
         config.DATA.mkdir(parents=True, exist_ok=True)
-        _lesson_file().write_text(json.dumps(book, ensure_ascii=False, indent=1), encoding="utf-8")
+        config.put(_lesson_file(), json.dumps(book, ensure_ascii=False, indent=1))
 
 
 def lessons(kind: str, most: int = 6) -> list[str]:

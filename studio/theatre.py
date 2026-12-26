@@ -17,10 +17,10 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import blender, catalog, claude, crew, film, foley, media, puppet, render3d
+from . import blender, catalog, claude, config, crew, film, foley, looks, media, puppet, render3d
 from .engines import EngineError, lines, style_of
 from .render3d import RenderError, SceneError
-from .store import Character, Place, Project, Scene, Take
+from .store import Character, Look, Place, Project, Scene, Take
 
 EXAMPLES = Path(__file__).parent / "stage" / "examples"
 BODY, FACE, SET = 400, 800, 800  # how large the pictures are that inspectors see: one view of a body, a face, and the long side of a set or shot
@@ -217,16 +217,16 @@ Reply with a short plan (beats and shots) and the code."""
 
 MOODS = "neutral, happy, joy, sad, angry, afraid, worried, surprised, tired, determined, curious, love, proud"
 ACTS = ("wave, point, reach, pickup, cheer, clap, shrug, think, hug, give, hips, blow (into something held at the mouth: whistle, horn, dandelion), cover (hides the face), nod, shake (the head), tilt (the head), bow, laugh, cry, "
-        "tremble, jump, sit, crouch, kneel, sleep, lie, fall, dance, eat, sniff, stretch, swim, climb, look (searches around)")
+        "startle (jumps back a little), tremble, jump, sit, crouch, kneel, sleep, lie, fall, dance, eat, sniff, stretch, swim, climb, look (searches around)")
 
 
 def _example(name: str) -> str:
     return (EXAMPLES / f"{name}.js").read_text(encoding="utf-8").strip()
 
 
-def brief(kind: str, design: str = "film") -> str:
+def brief(kind: str, design: str | tuple[str, str] = "film") -> str:
     """What the maker of this kind of work is told. It stays the same within a film, so that it can be cached."""
-    note = catalog.DESIGNS.get(design, catalog.DESIGNS["film"])
+    note = design if isinstance(design, tuple) else catalog.DESIGNS.get(design, catalog.DESIGNS["film"])
     told = f"- This film's design type is {note[0]}: {note[1]} The kit already applies its proportions, eyes and materials to whatever you build, so choose shapes and colors that suit it.\n"
     if kind == "character":
         return (CHARACTER.replace("{person_settings}", PERSON_SETTINGS.replace("{hair}", HAIR)).replace("{animal_settings}", ANIMAL_SETTINGS)
@@ -266,7 +266,7 @@ def _run(p: Project, spec: dict, size, cancelled, **more) -> tuple[list[bytes], 
     """Pictures of a character, place or scene, with what was measured."""
     folder = tempfile.mkdtemp()
     try:
-        out = render3d.render({"kind": "stills", "size": list(size), "spec": {"style": p.style, "design": p.design, **spec}, "folder": folder, **more}, cancelled)
+        out = render3d.render({"kind": "stills", "size": list(size), "spec": {"style": p.style, "design": looks.spec(p), **spec}, "folder": folder, **more}, cancelled)
         if cancelled():
             raise EngineError("Stopped.")
         return [Path(f).read_bytes() for f in out["files"]], out
@@ -296,7 +296,7 @@ def _load(path: Path) -> dict:
 
 
 def _save(path: Path, data: dict) -> None:
-    path.write_text(json.dumps({"three": 1, **data}, ensure_ascii=False), encoding="utf-8")
+    config.put(path, json.dumps({"three": 1, **data}, ensure_ascii=False))
 
 
 def _price(p: Project, what: str) -> float:
@@ -311,7 +311,7 @@ def asked(p: Project, holder) -> str:
     """A fingerprint of what the person asked for. When it changes, the version made from it is out of date."""
     if isinstance(holder, Scene):
         return _mark(holder.visual, holder.motion, holder.narration, holder.place, sorted(c.name for c in p.cast(holder)))
-    return _mark(holder.look)
+    return _mark(holder.wish if isinstance(holder, Look) else holder.look)
 
 
 def _work(p: Project, kind: str, holder, what: str, system: str, content: list, show, spend, cancelled, brief_: str, start: str = "") -> crew.Result:
@@ -325,7 +325,61 @@ def _finish(p: Project, holder, take: Take, made: crew.Result) -> None:
 
 
 def film_of(p: Project) -> str:
-    return f"The film's look is {style_of(p)}, and its design type is {catalog.DESIGNS[p.design][0]}. The kit applies both by itself."
+    return f"The film's look is {style_of(p)}, and its design type is {": ".join(looks.told(p))} The kit applies both by itself."
+
+
+# ---------------------------------------------------------------- a design type of the film's own
+
+POSE = """function direct(k, s) { const A = Object.values(s.actors), n = A.map(a => a.name); A.forEach((a, i) => a.place((i - (A.length - 1) / 2) * .8, 0, i ? -10 : 10).feel(0, 'happy').do(.2, i ? 'hips' : 'wave', { for: 2 }).look(0, 'camera'))
+  s.shot(0, { on: n, size: 'full', angle: 8, height: 'eye', amount: .4 }); n.forEach((who, i) => s.shot(2 + i * 2, { on: [who], size: 'close', angle: i ? -18 : 18 })) }"""
+
+
+def _sample(p: Project) -> dict:
+    """Two characters in a set, to show a design type on: the film's own if they exist."""
+    mine, place = [c for c in p.characters if saved(p, c.take("portrait"))][:2], next((x for x in p.places if saved(p, x.take("set"))), None)
+    cast = {c.name: _actor(p, c) for c in mine} or {"Person": {"code": _example("person")}, "Fox": {"code": _example("character")}}
+    world = {"world": _load(saved(p, place.take("set")))["code"], "tweaks": place.tweaks} if place else {"world": _example("place")}
+    return {**world, "cast": cast, "scene": POSE, "duration": 2 + 2 * len(cast), "seed": p.seed % 1000, "lines": [], "talk": {}}
+
+
+def _show_look(p: Project, code: str, tweaks: dict, cancelled) -> crew.Shown:
+    try:
+        design = {**looks.check(json.loads(code)), "tweaks": tweaks}
+    except (ValueError, KeyError, TypeError) as e:
+        raise SceneError(str(e)) from e
+    spec = {**_sample(p), "design": design}
+    (views, _), (place, _) = _both(lambda: _run(p, {**spec, "times": [1.0, *(3.0 + 2 * i for i in range(len(spec["cast"])))]}, _wide(p), cancelled),
+                                   lambda: _run(p, {"mode": "place", "world": spec["world"], "tweaks": spec.get("tweaks", {}), "design": design, "only": [0]}, _wide(p), cancelled))
+    return crew.Shown([("Characters in a set, in this design type", views[0]), ("Their faces, close", _join(views[1:], 2)), ("The set alone", place[0])])
+
+
+def imagine(p: Project, take: Take, spend, cancelled, note: str = "") -> None:
+    """The art director turns someone's words into a design type."""
+    brief_ = (f"The design type to create: {p.look.wish.strip() or p.look_notes.strip() or 'the one that suits this film best'}\nThe film: {p.title}. {p.idea[:700]}\n"
+              f"Light, lines and color of the pictures follow the look '{style_of(p)}', unless your finish says otherwise.")
+    content, now = [_text(brief_)], saved(p, p.look.model)
+    if note.strip():
+        if now:
+            take.tweaks = dict(p.look.tweaks)
+            content += [claude.picture_block(p.dir / p.look.model.file), _text(f"This is the current design type:\n{_load(now)['code']}\nThe person changed these values by hand, and they stay: {json.dumps(take.tweaks)}")]
+        content.append(_text(f"Make it with this change, and keep the rest: {note.strip()}"))
+        brief_ += f"\nThe person making the film also asked for: {note.strip()}"
+    keep = [k for k in looks.SCHEMA["required"] if k != "plan"]
+    made = crew.Work("look", "the design type", looks.BRIEF, content, lambda code: _show_look(p, code, take.tweaks, cancelled), spend, cancelled, crew.Log(p.dir, "look:look", "look"),
+                     p.care, brief_, parse=lambda d: json.dumps({k: d[k] for k in keep}, ensure_ascii=False, indent=1), schema=looks.SCHEMA).run()
+    save_look(p, made.code, take, cancelled)
+    _finish(p, p.look, take, made)
+
+
+def save_look(p: Project, code: str, take: Take, cancelled) -> None:
+    dest = p.dir / take.file
+    try:
+        data = looks.check(json.loads(code))
+    except (ValueError, KeyError, TypeError) as e:
+        raise SceneError(str(e)) from e
+    files, _ = _run(p, {**_sample(p), "design": {**data, "tweaks": take.tweaks}, "times": [1.0]}, _wide(p), cancelled)
+    config.put(dest, files[0])
+    _save(dest.with_suffix(".json"), {"code": json.dumps(data, ensure_ascii=False, indent=1), "faults": [], "controls": looks.controls(data)})
 
 
 # ---------------------------------------------------------------- characters
@@ -362,7 +416,7 @@ def portrait(p: Project, c: Character, take: Take, spend, cancelled, note: str =
     if others and not mine:
         content += [claude.picture_block(p.dir / others[0].take("portrait").file), _text(
             f"This is {others[0].name}, already finished for the same film. Match its proportions and level of detail, not its design.")]
-    made = _work(p, "character", c, f"{c.name}'s model", brief("character", p.design), content,
+    made = _work(p, "character", c, f"{c.name}'s model", brief("character", looks.told(p)), content,
                  lambda code: _show_character(p, c, code, take.tweaks, cancelled), spend, cancelled, brief_)
     save_portrait(p, c, made.code, take, cancelled)
     _finish(p, c, take, made)
@@ -372,7 +426,7 @@ def save_portrait(p: Project, c: Character, code: str, take: Take, cancelled) ->
     """The picture and the sliders of a character's program."""
     dest = p.dir / take.file
     files, out = _run(p, {"mode": "character", "cast": {c.name: {"code": code, "tweaks": take.tweaks}}, "only": 16}, (1024, 1024), cancelled, check=True, controls=True)
-    dest.write_bytes(files[0])
+    config.put(dest, files[0])
     _save(dest.with_suffix(".json"), {"code": code, "tall": float(out["notes"][0]), "faults": out["notes"][1:], "controls": out["controls"]["cast"][c.name]})
 
 
@@ -417,7 +471,7 @@ def build_place(p: Project, place: Place, take: Take, spend, cancelled, note: st
         brief_ += f"\nThe person making the film also asked for: {note.strip()}"
         if not now:
             content.append(_text(f"Important: {note.strip()}"))
-    made = _work(p, "place", place, f"the set for {place.name}", brief("place", p.design), content,
+    made = _work(p, "place", place, f"the set for {place.name}", brief("place", looks.told(p)), content,
                  lambda code: _show_place(p, code, take.tweaks, cancelled), spend, cancelled, brief_)
     save_place(p, made.code, take, cancelled)
     _finish(p, place, take, made)
@@ -426,7 +480,7 @@ def build_place(p: Project, place: Place, take: Take, spend, cancelled, note: st
 def save_place(p: Project, code: str, take: Take, cancelled) -> None:
     dest, (w, h) = p.dir / take.file, p.size
     files, out = _run(p, {"mode": "place", "world": code, "tweaks": take.tweaks, "only": 0}, (w * 2 // 3 // 2 * 2, h * 2 // 3 // 2 * 2), cancelled, check=True, controls=True)
-    dest.write_bytes(files[0])
+    config.put(dest, files[0])
     _save(dest.with_suffix(".json"), {"code": code, "faults": out["notes"], "controls": out["controls"]["world"]})
 
 
@@ -460,7 +514,7 @@ def scene_spec(p: Project, s: Scene, data: dict, seconds: float, tweaks: dict | 
         shapes = puppet.speech(p.dir / voice.file, rows, 30, lead, seconds)
         talk = {n: {"fps": 30, "data": [round(float(x), 3) for x in v], "mouth": [[round(float(x), 2) for x in row] for row in shapes[n]]}
                 for n, v in puppet.talking(p.dir / voice.file, rows, 30, lead, seconds).items()}
-    return {"style": p.style, "design": p.design, **where, "cast": cast, "scene": data["code"], "direct": s.tweaks if tweaks is None else tweaks, "duration": seconds,
+    return {"style": p.style, "design": looks.spec(p), **where, "cast": cast, "scene": data["code"], "direct": s.tweaks if tweaks is None else tweaks, "duration": seconds,
             "lines": said, "talk": talk, "move": s.camera or "push_in", "air": s.atmosphere, "seed": p.seed % 1000}
 
 
@@ -475,7 +529,7 @@ def stamp(p: Project, s: Scene, moving: bool = True) -> str:
     cast = [(n, c.take("portrait").id, sorted(c.tweaks.items())) if (c := next((x for x in p.characters if x.name == n), None)) and c.take("portrait") else n for n in data["cast"]]
     world = (place.take("set").id, sorted(place.tweaks.items())) if place and place.take("set") else data["place"]
     how = (p.renderer, p.quality) if moving else ()
-    return _mark(picture.id, sorted(s.tweaks.items()), cast, world, voice.id if voice else "", round(film.clip_seconds(p, s), 2), p.style, p.design, p.size, s.camera, s.atmosphere, how)
+    return _mark(picture.id, sorted(s.tweaks.items()), cast, world, voice.id if voice else "", round(film.clip_seconds(p, s), 2), p.style, looks.mark(p), p.size, s.camera, s.atmosphere, how)
 
 
 def _show_scene(p: Project, s: Scene, data: dict, tweaks: dict, seconds: float, cancelled) -> crew.Shown:
@@ -531,7 +585,7 @@ def scene(p: Project, s: Scene, take: Take, spend, cancelled, note: str = "") ->
         content.append(_text(f"Important: {note.strip()}"))
     if note.strip():
         brief_ += f"\nThe person making the film also asked for: {note.strip()}"
-    made = _work(p, "scene", s, f"scene {index + 1}", brief("scene", p.design), content,
+    made = _work(p, "scene", s, f"scene {index + 1}", brief("scene", looks.told(p)), content,
                  lambda code: _show_scene(p, s, {**data, "code": code}, take.tweaks, seconds, cancelled), spend, cancelled, brief_)
     data["code"] = made.code
     save_scene(p, s, data, take, cancelled)
@@ -543,7 +597,7 @@ def save_scene(p: Project, s: Scene, data: dict, take: Take, cancelled) -> None:
     dest, seconds = p.dir / take.file, film.clip_seconds(p, s)
     spec = scene_spec(p, s, data, seconds, take.tweaks)
     files, out = _run(p, {**spec, "times": [None]}, p.size, cancelled, check=True, controls=True, noises=True)
-    dest.write_bytes(files[0])
+    config.put(dest, files[0])
     _save(dest.with_suffix(".json"), {**{k: v for k, v in data.items() if k != "three"}, "faults": out["notes"], "controls": out["controls"]["scene"],
                                       "shots": out["controls"]["shots"], "noises": out["noises"], "moment": out["controls"].get("moment", seconds / 2)})
 
@@ -551,7 +605,9 @@ def save_scene(p: Project, s: Scene, data: dict, take: Take, cancelled) -> None:
 def own_code(p: Project, holder, code: str, take: Take, cancelled) -> None:
     """A version someone wrote or changed by hand. It has to run, and that is all."""
     try:
-        if isinstance(holder, Character):
+        if isinstance(holder, Look):
+            save_look(p, code, take, cancelled)
+        elif isinstance(holder, Character):
             save_portrait(p, holder, code, take, cancelled)
         elif isinstance(holder, Scene):
             save_scene(p, holder, {**_load(saved(p, holder.take("image"))), "code": code}, take, cancelled)
@@ -587,7 +643,9 @@ def refresh(p: Project, s: Scene, cancelled) -> dict:
 
 def stage(p: Project, x) -> dict:
     """A part as the live view shows it."""
-    look = {"style": p.style, "design": p.design}
+    look = {"style": p.style, "design": looks.spec(p)}
+    if isinstance(x, Look):
+        return {"kind": "look", "tweaks": x.tweaks, "spec": {**look, **_sample(p)}}
     if isinstance(x, Character):
         return {"kind": "character", "name": x.name, "tweaks": x.tweaks, "spec": {**look, "cast": {x.name: _actor(p, x)}}}
     if isinstance(x, Scene):

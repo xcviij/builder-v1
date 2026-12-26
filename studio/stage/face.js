@@ -42,7 +42,7 @@ function lid(e, up, lashes) {
     const x = Math.sin((u * 2 - 1) * Math.PI / 2), c = Math.sqrt(Math.max(0, 1 - x * x)), k = v * 26
     let phi, r; if (k < rim) { const t = k / rim * Math.PI; phi = -Math.sin(t) * .05; r = LID + thick * (.5 - .5 * Math.cos(t)) - .015 } else { phi = (k - rim) / (26 - rim) * back; r = LID + thick - .015 }
     return [x * r, up * Math.sin(phi) * c * r, Math.cos(phi) * c * r]
-  }, (u, v, c) => c.set(e.lid ?? '#e8b48f').lerp(new Color(e.rim ?? '#2b1712'), (up > 0 ? 1 : .75) * ((e.line ?? .1) > 0 ? 1 : 0) * smooth(e.paint === false ? .33 : .36, .28, v)), up < 0), mat('#ffffff', e.lidMat ?? 'skin', { actor: 1, vertexColors: true }), 'lid'))
+  }, (u, v, c) => c.set(e.lid ?? '#e8b48f').lerp(new Color(e.rim ?? '#2b1712'), (up > 0 ? 1 : .75) * ((e.line ?? .1) > 0 ? 1 : 0) * smooth((e.paint === false ? .33 : .36) + (e.lidLine ?? 0), .28 + (e.lidLine ?? 0), v)), up < 0), mat('#ffffff', e.lidMat ?? 'skin', { actor: 1, vertexColors: true }), 'lid'))
   if (lashes > 0) {
     const p = [], idx = [], n = up > 0 ? 34 : 18, q = rng(up > 0 ? 3 : 4)
     for (let i = 0; i < n; i++) {
@@ -83,8 +83,8 @@ export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   const u = g.userData, a = clamp(yaw - u.turn, -u.limit, u.limit), b = clamp(pitch, -u.limit * .8, u.limit * .8)
   u.ball.rotation.set(b, a, 0, 'YXZ')
   // Open lids are out of sight inside the head. A smile closes the eyes upwards, into two happy arcs.
-  const arc = smooth(.25, 1, rise) * .42, H = u.hood, top = Math.max(arc - .02, mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift)), low = arc > .01 ? mix(-1.25, arc, clamp((rise + .95) / 1.95)) : rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise))
-  u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1, 0, tilt * .3 * u.side, 'ZXY')
+  const arc = smooth(.25, 1, rise) * .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(-.1, .8, rise)), low = arc > .01 ? mix(-1.25, arc, clamp((rise + .95) / 1.95)) : rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise))
+  u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1 * (1 - smooth(-.2, .6, rise)), 0, tilt * .3 * u.side, 'ZXY')
 }
 
 // ---------------------------------------------------------------- mouth

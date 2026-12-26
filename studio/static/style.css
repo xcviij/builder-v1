@@ -57,6 +57,7 @@ details > summary { cursor: pointer; font-weight: 650; width: fit-content; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 14px; }
 .field { display: grid; gap: 5px; align-content: start; }
 .field > span { font-weight: 650; font-size: .93rem; }
+fieldset > .field { margin-top: 14px; }
 select, input[type=text], input[type=password], .field textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 .field textarea { resize: vertical; min-height: 92px; }
 .check { display: flex; gap: 9px; align-items: center; } .check input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; flex: none; }

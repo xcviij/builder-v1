@@ -170,6 +170,31 @@ def material(d, i, look, size=1.0):
         tone(strokes, .17), tone(n.noise(P, 80, 3), .06)
         normal = n.bump(strokes, .003 * k, .3)
         rough, more = .96, {"Specular IOR Level": .08}
+    elif kind == "knit":  # rows of stitches, each a small V of yarn
+        p, f = (n.add("ShaderNodeSeparateXYZ", {"Vector": x}).outputs for x in (P, n.add("ShaderNodeAttribute", attribute_name="facing").outputs["Vector"]))
+        x, y, z = (n.math("ABSOLUTE", f[i]) for i in range(3))
+        flat, side = n.math("GREATER_THAN", z, n.math("MAXIMUM", x, y)), n.math("GREATER_THAN", x, y)
+
+        def pick(where, a, b):
+            return n.math("ADD", n.math("MULTIPLY", where, a), n.math("MULTIPLY", n.math("SUBTRACT", 1.0, where), b))
+        across, along = pick(flat, p[0], pick(side, p[1], p[0])), pick(flat, p[1], p[2])
+        c = n.math("ABSOLUTE", n.math("SUBTRACT", n.math("FRACT", n.math("MULTIPLY", across, 72.0)), .5))
+        r = n.math("SUBTRACT", n.math("FRACT", n.math("ADD", n.math("MULTIPLY", along, 90.0), n.math("MULTIPLY", c, 1.3))), .5)
+        yarn = n.math("MULTIPLY", n.math("SUBTRACT", 1.0, n.math("MULTIPLY", n.math("MULTIPLY", r, r), 4.0)), n.math("MULTIPLY", n.step(c, .34, .5, 1.0, 0.0), n.step(c, 0.0, .09)))
+        tone(yarn, .24, .7), tone(n.noise(P, 14, 3), .06)
+        normal = n.bump(yarn, .006 * k, 1.0, n.bump(n.noise(P, 420, 2), .0012 * k, .5))
+        rough, more = .96, {"Sheen Weight": .16, "Sheen Roughness": .5, "Specular IOR Level": .1}
+    elif kind == "velvet":
+        tone(n.noise(P, 12, 3), .08)
+        color = n.mix(1.0, color, (.72, .72, .72), "MULTIPLY")
+        normal = n.bump(n.noise(P, 520, 2), .0008 * k, .5)
+        rough, more = .9, {"Sheen Weight": 1.0, "Sheen Roughness": .25, "Specular IOR Level": .1}
+    elif kind == "porcelain":
+        rough, more = .12, {"Coat Weight": 1.0, "Coat Roughness": .03, "Subsurface Weight": .15, "Subsurface Scale": .012 * size}
+    elif kind == "paper":
+        tone(n.noise(P, 7, 4), .04), tone(n.noise(P, 190, 3, .7), .05)
+        normal = n.bump(n.noise(P, 210, 4, .7), .0009 * k, .6, n.bump(n.noise(P, 8, 2), .006 * k, .4))
+        rough, more = .97, {"Specular IOR Level": .06}
     elif kind == "facet":
         rough, more = .7, {"Specular IOR Level": .3}
     elif kind in ("fur", "feather"):
@@ -487,6 +512,12 @@ class Build:
         if e.get("rig") is None:  # patterns keep their size on enlarged objects
             rest = rest * np.linalg.norm(M[0, :3, :3], axis=0)
         attrs = {"rest": ("FLOAT_VECTOR", rest), "tint": ("FLOAT_COLOR", np.c_[col, np.ones(len(col))])}
+        if d["kind"] == "knit":  # stitches run along each side of a shape
+            a, b, c = (rest[idx[j::3]] for j in range(3))
+            face, facing = np.cross(b - a, c - a), np.zeros_like(rest, dtype=np.float64)
+            for j in range(3):
+                np.add.at(facing, idx[j::3], face)
+            attrs["facing"] = ("FLOAT_VECTOR", facing / (np.linalg.norm(facing, axis=1, keepdims=True) + 1e-12))
         name = e["name"] or f"{d['kind']} {i}"
         me = triangles(name, pos, idx, attrs, self.mat(e["mat"], e["water"]))
         o = self.link(name, me)

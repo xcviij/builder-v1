@@ -42,16 +42,42 @@ export const DESIGNS = {
     mats: { skin: 'facet', fur: 'facet', feather: 'facet', scale: 'facet', wool: 'facet', cloth: 'facet', leather: 'facet', rubber: 'facet', plain: 'facet', hair: 'facet' }, world: { earth: 'facet', stone: 'facet', plaster: 'facet', wood: 'facet', snow: 'facet', sand: 'facet', leaf: 'facet' }, yarn: 3.8,
   },
 }
+/** What each setting of a self-made design type changes: on a person, and on an animal. */
+const BODY = {
+  head: ['head.size', 'head.size'], eyes: ['eyes.size', 'eyes.size'], pupils: ['eyes.pupil', 'eyes.pupil'], nose: ['nose.size', 'nose.size'], mouth: ['mouth.size', 'mouth.size'], lips: ['mouth.lips'], lashes: ['eyes.lashes', 'eyes.lashes'],
+  ears: ['ears.size', 'ears.size'], cheeks: ['head.cheeks', 'head.cheeks'], blush: ['blush'], build: ['build', 'build'], legs: [null, 'legs'], muzzle: [null, 'muzzle.length'], young: [null, 'young'], fur: [null, 'fluff'],
+}
+const THINGS = { // [on characters, in sets]
+  bodies: [['skin', 'fur', 'feather', 'scale'], []], hair: [['hair'], []], clothes: [['cloth', 'wool', 'leather', 'rubber'], []], details: [['plain', 'metal', 'gold', 'wet'], []], ground: [[], ['earth', 'sand', 'snow']], plants: [[], ['leaf']],
+  buildings: [[], ['plaster', 'stone']], timber: [[], ['wood']], fabrics: [[], ['cloth', 'wool', 'leather', 'plush']], objects: [[], ['plain', 'metal', 'gold', 'rubber', 'food']],
+}
+const MADE = { clay: 'putty', faceted: 'facet' }, FINISH = { steps: 'hold', color: 'sat', glow: 'bloom', blur: 'dof' }
+/** A design type that an art director wrote, and a person may have changed. */
+function own(d) {
+  const all = { ...structuredClone(d), body: { ...d.body }, materials: { ...d.materials }, finish: { ...d.finish } }
+  for (const [k, v] of Object.entries(d.tweaks ?? {})) { const [a, b] = k.split('.'); if (b) all[a][b] = v; else all[a] = v }
+  const out = structuredClone(DESIGNS[all.base] ?? DESIGNS.film), look = out.look ??= {}, mats = out.mats ??= {}, world = out.world ??= {}
+  for (const [k, v] of Object.entries(all.body)) (BODY[k] ?? []).forEach((path, i) => { if (!path) return; const o = out[['person', 'animal'][i]] ??= {}, was = o[path] ?? 1; if (typeof was === 'number') o[path] = was * v })
+  for (const [k, v] of Object.entries(all.materials)) { if (v === 'as in the base' || !THINGS[k]) continue; THINGS[k].forEach((list, i) => { for (const m of list) [mats, world][i][m] = MADE[v] ?? v }) }
+  for (const [k, v] of Object.entries(all.finish)) look[FINISH[k] ?? k] = v
+  if (all.shading === 'flat') { look.toon = [.5, .8, 1]; look.ao = .35; look.ink ??= '#33262c' }
+  look.hold = Math.round(look.hold ?? 1); if (look.hold < 2) delete look.hold; if (look.outline) look.ink ??= '#33262c'
+  if (all.eyes === 'button') out.eyes = 'bead'; else if (out.eyes) { delete out.eyes; for (const o of [out.person, out.animal]) if (o?.['eyes.size'] < .8) o['eyes.size'] = Math.min(1, o['eyes.size'] * 1.7) } // a face made for buttons gets room for real eyes
+  const body = mats.skin; if (body === 'plush') out.pile ??= .0042; else if (body) out.pile = 0
+  if (body === 'facet') out.facets ??= .19; else delete out.facets
+  if (body) out.yarn ??= 2.8
+  return { ...out, label: d.name, note: d.note, id: 'own' }
+}
 /** The design type of the film being drawn. */
 export const design = {}
-export const setDesign = name => { for (const k in design) delete design[k]; Object.assign(design, DESIGNS[name] ?? DESIGNS.film, { id: DESIGNS[name] ? name : 'film' }) }
+export const setDesign = name => { for (const k in design) delete design[k]; if (name && typeof name === 'object') return Object.assign(design, own(name)); Object.assign(design, DESIGNS[name] ?? DESIGNS.film, { id: DESIGNS[name] ? name : 'film' }) }
 
 /** A character's settings, shaped by the design type. */
 export function styled(o, kind) {
   const out = structuredClone(o)
   for (const [path, v] of Object.entries(design[kind] ?? {})) {
     const keys = path.split('.'), last = keys.pop(), at = keys.reduce((a, k) => a?.[k], out); if (!at || typeof at !== 'object') continue
-    at[last] = v && typeof v === 'object' ? { ...at[last], ...v } : typeof v === 'number' && typeof at[last] === 'number' ? at[last] * v : typeof v === 'number' && path !== 'fluff' ? at[last] ?? undefined : v
+    at[last] = v && typeof v === 'object' ? { ...at[last], ...v } : typeof v === 'number' && typeof at[last] === 'number' ? at[last] * v : path === 'eyes.pupil' ? (at.slit ? .8 : kind === 'person' ? .52 : .62) * v : typeof v === 'number' && path !== 'fluff' ? at[last] ?? undefined : v
   }
   if (design.eyes === 'bead' && out.eyes) out.eyes.kind ??= 'dot'
   return out

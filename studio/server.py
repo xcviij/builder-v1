@@ -13,12 +13,12 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import blender, catalog, composer, config, crew, film, render3d, theatre, writing
+from . import blender, catalog, config, crew, film, looks, render3d, theatre, writing
 from .catalog import MOODS
 from .engines import cast_voice, recording
 from .engines import EngineError
-from .pipeline import Studio, draw_minutes, made_by_claude, needs_clip, quote, quote_retake
-from .store import Character, Holder, Kind, Project, Scene, Score, Store, new_id
+from .pipeline import Studio, draw_minutes, made_by_claude, needs_clip, needs_look, quote, quote_retake
+from .store import Character, Holder, Kind, Look, Project, Scene, Score, Store, new_id
 
 store = Store()
 studio = Studio(store)
@@ -109,7 +109,8 @@ def view(p: Project) -> dict:
                     row["render_minutes"] = round(draw_minutes(p, film.clip_seconds(p, holder)) or 0, 1)
             d["part_prices"] = {k: round(v * catalog.CARE[p.care], 2) for k, v in (
                 ("character", catalog.IMAGES["claude-3d"]["portrait"]), ("place", catalog.IMAGES["claude-3d"]["place"]),
-                ("scene", catalog.IMAGES["claude-3d"]["flat"]), ("score", catalog.SCORE_COST))}
+                ("scene", catalog.IMAGES["claude-3d"]["flat"]), ("score", catalog.SCORE_COST), ("look", catalog.LOOK_COST))}
+            d["design_name"] = looks.told(p)[0]
         at, d["timing"] = 0.0, []  # when each scene starts, and how long it lasts
         for s in p.scenes:
             d["timing"].append([round(at, 2), round(film.scene_seconds(p, s), 2)])
@@ -144,6 +145,9 @@ def known(options, value: str, what: str) -> None:
         raise HTTPException(422, f"Unknown {what}.")
 
 
+DESIGNS = {**catalog.DESIGNS, "own": catalog.OWN_DESIGN}
+
+
 class Shape(BaseModel):
     """What decides how long a film is and what it costs."""
     engines: dict[str, str]
@@ -157,15 +161,17 @@ class Shape(BaseModel):
     quality: Literal["draft", "good", "best"] = "good"
     aspect: Literal["landscape", "portrait"] = "landscape"
     resolution: Literal[720, 1080] = 720
+    design: str = "film"
 
 
 def price(body: Shape) -> dict:
     check_engines(body.engines)
     known(catalog.PACES, body.pace, "pace")
+    known(DESIGNS, body.design, "design type")
     own = body.verbatim and bool(body.idea.strip())
     p = Project(id="", **{**body.model_dump(include=set(Shape.model_fields)), "idea": body.idea.strip(), "verbatim": own})
     n, seconds = writing.shape(p)
-    return {**catalog.estimate_new(body.engines, n, seconds, body.care, draw_minutes(p, n * (seconds + film.FADE))), "scenes": n, "seconds": round(n * seconds),
+    return {**catalog.estimate_new(body.engines, n, seconds, body.care, draw_minutes(p, n * (seconds + film.FADE)), needs_look(p)), "scenes": n, "seconds": round(n * seconds),
             "missing": catalog.missing_keys(body.engines)}
 
 
@@ -180,7 +186,7 @@ class Create(Shape):
     idea: str = Field(min_length=3, max_length=12000)
     style: str = "storybook"
     look_notes: str = Field("", max_length=300)
-    design: str = "film"
+    design_words: str = Field("", max_length=600)  # for a design type of your own
     tone: str = "auto"
     audience: str = "everyone"
     view: str = "narrator"
@@ -209,16 +215,19 @@ def list_projects():
 @app.post("/api/projects", status_code=201)
 def create(body: Create):
     check_engines(body.engines)
-    for options, value, what in ((catalog.STYLES, body.style, "style"), (catalog.DESIGNS, body.design, "design type"), (catalog.PACES, body.pace, "pace"),
+    for options, value, what in ((catalog.STYLES, body.style, "style"), (DESIGNS, body.design, "design type"), (catalog.PACES, body.pace, "pace"),
                                  (catalog.TONES, body.tone, "tone"), (catalog.AUDIENCES, body.audience, "audience"),
                                  (catalog.VIEWS, body.view, "point of view"), (catalog.CAPTIONS, body.caption_style, "caption style")):
         known(options, value, what)
     check_keys(body.engines)
+    if body.design == "own" and body.engines["image"] == "claude-3d" and not body.design_words.strip():
+        raise HTTPException(422, "Describe your design type, or choose a ready-made one.")
     voice = body.engines["voice"]
     narrator = body.narrator if body.narrator in catalog.NARRATORS[voice] else catalog.default_narrator(voice)
     before = project(body.cast_from) if body.cast_from else None
-    p = Project(id=new_id(), **{**body.model_dump(exclude={"approve", "cast_from"}), "narrator": narrator, "idea": body.idea.strip()},
+    p = Project(id=new_id(), **{**body.model_dump(exclude={"approve", "cast_from", "design_words"}), "narrator": narrator, "idea": body.idea.strip()},
                 limit=body.approve)
+    p.look.wish = body.design_words.strip()
     if before:
         p.dir.mkdir(parents=True, exist_ok=True)
         for c in before.characters:
@@ -265,7 +274,7 @@ def patch_project(pid: str, body: ProjectPatch):
     idle(p)
     if body.mood is not None and body.mood not in MOODS:
         raise HTTPException(422, "Unknown mood.")
-    for options, value, what in ((catalog.STYLES, body.style, "style"), (catalog.DESIGNS, body.design, "design type")):
+    for options, value, what in ((catalog.STYLES, body.style, "style"), (DESIGNS, body.design, "design type")):
         if value is not None:
             known(options, value, what)
     chosen = check_engines(body.engines) if body.engines else p.engines
@@ -682,7 +691,7 @@ def captions_file(pid: str):
 def media_file(pid: str, name: str, download: bool = False):
     p = project(pid)
     path = p.dir / name
-    if not re.fullmatch(r"(image|clip|voice|film|portrait|set|score)-[0-9a-f]{12}\.(jpg|mp4|wav)|(stem|look)-[a-z0-9]+\.(m4a|jpg)|scene-\d+\.blend", name) or not path.is_file():
+    if not re.fullmatch(r"(image|clip|voice|film|portrait|set|score|design)-[0-9a-f]{12}\.(jpg|mp4|wav)|(stem|look)-[a-z0-9]+\.(m4a|jpg)|scene-\d+\.blend", name) or not path.is_file():
         raise HTTPException(404, "File not found.")
     if download:
         title = re.sub(r"[^\w \-]", "", p.title).strip() or "film"
@@ -702,12 +711,14 @@ def crew_file(pid: str, name: str):
 
 # ---------------------------------------------------------------- every part of a film on its own
 
-PARTS = {"character": "Character", "place": "Place", "scene": "Scene", "score": "Music"}
+PARTS = {"character": "Character", "place": "Place", "scene": "Scene", "score": "Music", "look": "Design type"}
 
 
 def part(p: Project, kind: str, id_: str) -> Holder:
     if kind == "score":
         return p.score
+    if kind == "look":
+        return p.look
     found = next((x for x in {"character": p.characters, "place": p.places, "scene": p.scenes}.get(kind, []) if x.id == id_), None)
     if not found:
         raise HTTPException(404, "That part no longer exists.")
@@ -715,7 +726,7 @@ def part(p: Project, kind: str, id_: str) -> Holder:
 
 
 def named(p: Project, x: Holder) -> str:
-    return "The music" if isinstance(x, Score) else f"Scene {p.scenes.index(x) + 1}" if isinstance(x, Scene) else x.name
+    return "The music" if isinstance(x, Score) else "The design type" if isinstance(x, Look) else f"Scene {p.scenes.index(x) + 1}" if isinstance(x, Scene) else x.name
 
 
 def open_part(pid: str, kind: str, id_: str) -> tuple[Project, Holder]:
@@ -774,7 +785,7 @@ def patch_part(pid: str, kind: str, id_: str, body: PartPatch):
         with store.lock:
             x.locked = body.locked
             store.save(p)
-    if body.wish is not None and isinstance(x, Score):
+    if body.wish is not None and isinstance(x, (Score, Look)):
         with store.lock:
             x.wish = body.wish
             store.save(p)
@@ -811,8 +822,9 @@ def make_part(pid: str, kind: str, id_: str, body: Make):
     approve(p, body.approve)
     note, name = body.note, named(p, x)
     work = {"character": lambda p, stop: studio.draw(p, x, "claude-3d", stop, note), "place": lambda p, stop: studio.construct(p, x, stop, note),
-            "scene": lambda p, stop: studio.make(p, x, "image", "claude-3d", stop, note), "score": lambda p, stop: studio.compose(p, stop, note)}[kind]
-    if not studio.start(p, studio.change(f"Claude's crew is working on {name[0].lower() + name[1:] if kind in ('score', 'scene') else name}", work)):
+            "scene": lambda p, stop: studio.make(p, x, "image", "claude-3d", stop, note), "score": lambda p, stop: studio.compose(p, stop, note),
+            "look": lambda p, stop: studio.imagine(p, stop, note)}[kind]
+    if not studio.start(p, studio.change(f"Claude's crew is working on {name[0].lower() + name[1:] if kind in ('score', 'scene', 'look') else name}", work)):
         raise HTTPException(409, "This film is already being made.")
     return view(p)
 
