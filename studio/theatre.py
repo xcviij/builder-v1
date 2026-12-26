@@ -325,7 +325,8 @@ def _finish(p: Project, holder, take: Take, made: crew.Result) -> None:
 
 
 def film_of(p: Project) -> str:
-    return f"The film's look is {style_of(p)}, and its design type is {": ".join(looks.told(p))} The kit applies both by itself."
+    name, told = looks.told(p)
+    return f"The film's look is {style_of(p)}, and its design type is {name}: {told} The kit applies both by itself."
 
 
 # ---------------------------------------------------------------- a design type of the film's own

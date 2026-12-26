@@ -55,6 +55,30 @@ def test_someone_looks_at_the_thing_in_their_hand_even_in_a_single_picture():
 
 
 @browser
+def test_a_laugh_closes_the_eyes_smoothly_from_below():
+    low, top, back = ask_stage("""P.feel(0, 'joy').do(.5, 'laugh', { for: 2 }); const tell = () => { const e = P.eyes[0].userData; let back = 0, was = -9
+      for (let u = .4; u < 1.2; u += .02) { P.apply(u); const now = -e.low.rotation.x; back = Math.max(back, was - now); was = now } return [was, -e.top.rotation.x, back] }; TELL""", 1.2)
+    assert low > .3 and back < .01  # the lower lid rises high, and never falls back on the way
+    assert top <= low + .01  # both meet, with no slit left
+
+
+@browser
+def test_who_sits_at_the_start_does_not_sit_down_first():
+    first, later = ask_stage("P.do(0, 'sit', { for: 9 }); const y = t => { P.apply(t); return P.bones.hips.position.y }, tell = () => [y(0), y(1)]; TELL", 1)
+    assert abs(first - later) < .02
+
+
+@browser
+def test_a_patch_stays_on_the_coat_when_the_body_turns():
+    coat = """function build(k) { const c = k.person({ top: { kind: 'coat' }, height: 1.7 }), y = .42
+      c.pieces.push({ name: 'patch', mat: 'cloth', noFace: true, blend: .002, detail: 1, parts: [c.patch({ x: .05, y0: y + .02, y1: y - .02, w0: .02, w1: .02, lift: .001, thick: .004, color: '#c73' })] }); return k.character(c) }"""
+    gap = ask_stage("""P.pose(0, { chest: [24, 26, -10] }, { ease: .2, for: 9 }); const tell = () => {
+      P.root.updateMatrixWorld(true); const of = n => P.root.children.find(m => m.userData.part === n), all = m => [...Array(m.geometry.attributes.position.count).keys()].map(i => m.getVertexPosition(i, new V()).applyMatrix4(m.matrixWorld)), top = all(of('top'))
+      return all(of('patch')).filter((_, i) => i % 40 === 0).reduce((far, p) => Math.max(far, top.reduce((d, q) => Math.min(d, q.distanceTo(p)), 9)), 0) }; TELL""", 1, coat)
+    assert gap < .03, gap
+
+
+@browser
 def test_houses_and_boats_come_in_every_kind():
     world = """function build(k) { k.sky({ time: 'day' }); k.terrain({ size: 60, height: () => 0, color: '#6a5', kind: 'earth' }); let x = -12
       for (const o of [{ style: 'plaster', sign: 'fish' }, { style: 'timber', sign: 'bread', balcony: true }, { style: 'boards', sign: 'anchor', shutters: '#264' }, { sign: 'cup', plants: true }]) { const h = k.house({ ...o, seed: x }); h.position.set(x += 5, 0, -9); k.add(h) }

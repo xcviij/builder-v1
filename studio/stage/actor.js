@@ -34,6 +34,19 @@ export function character(d) {
   return { ...d, kind, joints: J, extra, tail }
 }
 
+/** Patches, buttons, stitches, cords and straps: thin things on the trunk that belong to the cloth or fur under them. */
+const thin = x => x.shape === 'panel' || Math.max(x.r ?? 0, x.r0 ?? 0, x.r1 ?? 0, Array.isArray(x.size) ? Math.min(...x.size) : x.size ?? 0) < .014
+const sewn = p => { const list = p.parts.flat(9).filter(x => x && !x.op); return p.noFace && list.length && list.every(x => /^(chest|hips|neck|arm)/.test(x.bone) && thin(x)) }
+/** Bends a thin thing exactly like the surface under it, so that it never sinks in. */
+function follow(geo, covers) {
+  const size = .035, cells = new Map(), P = geo.attributes.position, cell = v => Math.floor(v / size), key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512
+  for (const g of covers) { const C = g.attributes.position.array; for (let i = 0; i < C.length; i += 3) { const k = key(cell(C[i]), cell(C[i + 1]), cell(C[i + 2])); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([C[i], C[i + 1], C[i + 2], g, i / 3]) } }
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i); let best = size * size, n = null
+    for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const q of cells.get(key(cell(x) + a, cell(y) + b, cell(z) + c)) ?? []) { const d = (q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2; if (d < best) { best = d; n = q } }
+    if (n) for (const a of ['skinIndex', 'skinWeight']) geo.attributes[a].array.set(n[3].attributes[a].array.subarray(n[4] * 4, n[4] * 4 + 4), i * 4)
+  }
+}
 export class Actor {
   constructor(name, def, seed = 1) {
     this.name = name; this.def = def; this.seed = seed; this.root = new THREE.Group(); this.kind = def.kind
@@ -43,7 +56,7 @@ export class Actor {
     names.forEach(n => { const b = this.bones[n] = new THREE.Bone(), p = this.parent[n] = def.extra[n]?.parent ?? PARENT[n]; b.name = n; b.position.set(...J[n]); if (p) { b.position.sub(new V3(...J[p])); this.bones[p].add(b) } else this.root.add(b); b.userData.rest = b.position.clone() })
     this.root.updateMatrixWorld(true)
     const list = names.map(n => this.bones[n]), index = Object.fromEntries(names.map((n, i) => [n, i])), skeleton = new THREE.Skeleton(list)
-    this.box = new THREE.Box3(); this.headParts = []; this.faces = []
+    this.box = new THREE.Box3(); this.headParts = []; this.faces = []; const covers = []
     for (const p of def.pieces) if (!p.noFace && p.parts) this.headParts.push(...p.parts.flat(9).filter(x => x && x.op !== 'paint' && ['head', 'jaw', 'neck'].includes(x.bone)).map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })))
     const m0 = def.face.mouth?.jawOnly ? null : def.face.mouth, spot = m0?.at ?? [].concat(def.face.eyes?.at ?? [])[0]?.length ? (m0?.at ?? def.face.eyes.at[0]) : def.face.eyes?.at, home = spot && this.headParts.length ? def.pieces.filter(p => !p.noFace && p.parts?.flat(9).some(x => x?.bone === 'head')).map(p => [Math.abs(sdf(p.parts.flat(9).filter(x => x && x.op !== 'paint').map(x => prepare({ ...x, blend: Math.max(1e-4, x.blend ?? p.blend ?? .04) })), ...spot)), p]).sort((a, b) => a[0] - b[0])[0]?.[1] : null
     const mouth = this.lips = home && m0 ? planMouth(m0, (x, y, f, e) => this.project(x, y, f, e), (x, y, z) => sdf(this.headParts, x, y, z)) : null
@@ -56,6 +69,7 @@ export class Actor {
       const here = p === home && (mouth || def.face.eyes), W = mouth?.W
       const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null
       const { geo, paints } = sculptGeometry(here ? [p.parts, sockets(def.face.eyes), mouth?.parts ?? []] : p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index, focus: here && mouth ? [{ at: mouth.O.toArray(), r: W * 1.9, cell: W * .075 }] : [], tint: color })
+      if (sewn(p)) follow(geo, covers); else covers.push(geo)
       const moves = mouth && p.parts.flat(9).some(x => x?.bone === 'head') && addShapes(geo, mouth, eyeZones, ['nose', 'horns', 'glasses'].includes(p.name))
       if (here && mouth) { // the inside of the mouth is wet, and never takes the colors painted on the face
         const P = geo.attributes.position, deep = new Uint8Array(P.count), q = new V3(), skin = [], wet = [], I = geo.index.array; for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); if (q.distanceTo(mouth.O) < W * 3.2 && q.clone().sub(mouth.O).dot(mouth.dir) < W * .3) deep[i] = sdf(this.headParts, q.x, q.y, q.z) < -W * .11 && Math.abs(q.clone().sub(mouth.O).dot(mouth.up)) < mouth.tall * 1.4 && Math.abs(q.x - mouth.O.x) < W * 1.1 ? 1 : 0 }
@@ -108,7 +122,7 @@ export class Actor {
           if (side < 0) { geo.scale(-1, 1, 1); const I = geo.index.array; for (let i = 0; i < I.length; i += 3) [I[i], I[i + 1]] = [I[i + 1], I[i]]; geo.computeVertexNormals() }
           group.add(new THREE.Mesh(geo, mat('#ffffff', 'strand', { vertexColors: true }))); group.userData = { side, base: null }
           const c = new V3(p[0], p[1] + s[1] * (b.gap ?? 1.35), p[2]), q = this.project(0, 0, { ...frame, at: c, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) }, th * .35)
-          put(group, q); group.rotation.y = side * ((e.turn ?? 0) + 12) * rad; Object.assign(group.userData, { c, H, th, raise: b.raise, size: s[1], frame: { ...frame, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) } }); group.children[0].castShadow = false; this.brows.push(group)
+          put(group, q); group.rotation.y = side * ((e.turn ?? 0) + 12) * rad; Object.assign(group.userData, { c, H, th, raise: b.raise, room: b.room ?? 1, size: s[1], frame: { ...frame, dir: new V3(Math.sin(side * (e.turn ?? 0) * rad), 0, Math.cos((e.turn ?? 0) * rad)) } }); group.children[0].castShadow = false; this.brows.push(group)
         }
       })
     }
@@ -191,7 +205,7 @@ export class Actor {
     rot('head', M[7] * .6); rot('neck', M[7] * .4)
     for (const [t0, mood] of this.events.mood) if ((mood === 'surprised' || mood === 'afraid') && t > t0 && t < t0 + .9) { const u = t - t0, w = smooth(0, .09, u) * (1 - smooth(.2, .85, u)), low = smooth(0, .05, u) * (1 - smooth(.05, .16, u)); c.hips.y += c.L * (.09 * w - .06 * low) * (1 - go); if (!quad && !this.events.act.some(a => ['sit', 'sleep', 'lie'].includes(a.act) && env(a, t) > .1)) c.hips.z -= c.L * .1 * w * (1 - go); rot('chest', -9 * w); rot('head', -7 * w); if (!quad) for (const [s, k] of [['L', 1], ['R', -1]]) { rot('arm' + s, -14 * w, 0, k * 16 * w); rot('fore' + s, -26 * w) } this.start = w } else this.start = 0
     for (const a of this.events.act) { const w = env(a, t); if (w > .001) ACTS[a.act].f(c, w, t - a.t, a) }
-    for (const p of this.events.pose) { const w = smooth(0, p.ease, t - p.t) * (1 - smooth(p.for - p.ease, p.for, t - p.t)); if (w > 0) for (const b in p.rot) rot(b, ...p.rot[b].map(x => (x ?? 0) * w)) }
+    for (const p of this.events.pose) { const w = came(p.t, p.ease, t, true) * (1 - smooth(p.for - p.ease, p.for, t - p.t)); if (w > 0) for (const b in p.rot) rot(b, ...p.rot[b].map(x => (x ?? 0) * w)) }
 
     for (const n in B) { const r = P[n]; B[n].rotation.set(0, 0, 0); if (r) B[n].quaternion.setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'YXZ')) }
     this.root.quaternion.multiply(c.tilt)
@@ -279,7 +293,7 @@ export class Actor {
     const merry = c.merry ?? 0
     for (const e of this.eyes) { const wide = 1 - M[2] * 1.15; poseEye(e, this.eyeDir[0], this.eyeDir[1], mix(wide, -.2, shut), mix(-(.95 - M[3] * .62) + merry * 1.95, merry > .5 ? 1 : -.06, shut), M[1] * .3 * (1 - shut * .7)) }
     const tilt = M[1] > .3 ? M[1] : M[1] - clamp((this.down ?? 0) - .1, 0, .45) * .9 // seen from above, level brows would look angry
-    for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, tilt) * size * .22, (M[0] * .5 - Math.max(0, tilt) * .3 + talk * .12) * size, 0)) }, th * .35 + (b.userData.raise ?? 0))).sub(H); b.rotation.z = side * tilt * 26 * rad }
+    for (const b of this.brows) { const { c: at0, H, th, frame, side, size } = b.userData; b.position.copy(this.project(0, 0, { ...frame, at: at0.clone().add(new V3(-side * Math.max(0, tilt) * size * .22, (M[0] * .5 * (M[0] > 0 ? b.userData.room : 1) - Math.max(0, tilt) * .3 + talk * .12) * size, 0)) }, th * .35 + (b.userData.raise ?? 0))).sub(H); b.rotation.z = side * tilt * 26 * rad }
     let blow = 0; for (const [a, b] of this.events.breath) blow = Math.max(blow, smooth(a - .2, a, t) * smooth(b + .25, b, t))
     const open = Math.max(blow * .7, M[5] * (1 - .5 * talk), talk * .8, c.mouth), round = talk > .05 ? noise(t * 7, this.seed) : .5, w = this.shape = Object.fromEntries(SHAPES.map(n => [n, 0]))
     if (this.bones.jaw) this.bones.jaw.rotation.x = open * 24 * rad
@@ -291,7 +305,9 @@ export class Actor {
     if (this.jaw) { this.jaw.rotation.x = w.open * .16 * this.lips.gape; this.jaw.position.y = this.jaw.userData.y ??= this.jaw.position.y; this.jaw.position.y -= w.open * this.lips.W * .62 * this.lips.gape; this.jaw.position.z = (this.jaw.userData.z ??= this.jaw.position.z) - this.lips.W * .4 * (1 - smooth(0, .22, w.open)) }
   }
 }
-const env = (a, t) => smooth(0, a.ease ?? .3, t - a.t) * (1 - smooth(a.for - (a.ease ?? .3), a.for, t - a.t))
+// Someone who sits, sleeps or holds a pose from the very first moment is already there when the scene opens.
+const HELD = ['sit', 'crouch', 'kneel', 'sleep', 'lie', 'swim', 'hips', 'think', 'cover', 'hug'], came = (t0, ease, t, held) => held && t0 <= 0 ? 1 : smooth(0, ease, t - t0)
+const env = (a, t) => came(a.t, a.ease ?? .3, t, HELD.includes(a.act)) * (1 - smooth(a.for - (a.ease ?? .3), a.for, t - a.t))
 const bend = (J, [a, b, c], fallback) => { const A = new V3(...J[a]), Bb = new V3(...J[b]), d = new V3(...J[c]).sub(A), l = d.length(), p = Bb.sub(A); p.addScaledVector(d, -p.dot(d) / (l * l || 1)); p.x = 0; return fallback ?? (p.length() > l * .05 ? p.normalize() : new V3(0, 0, a.startsWith('arm') ? -1 : 1)) }
 const basis = (d, pole) => { const y = d.clone().normalize(), x = new V3().crossVectors(y, pole).normalize(), z = new V3().crossVectors(x, y); return new Q().setFromRotationMatrix(new M4().makeBasis(x, y, z)) }
 function solve(A, B, C, target, pole, w) {

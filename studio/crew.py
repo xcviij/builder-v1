@@ -383,7 +383,7 @@ class Work:
         with ThreadPoolExecutor(2) as pool:
             for who, found in pool.map(one, INSPECTORS[self.kind]):
                 faults = [Issue(who, **f) for f in found["faults"]]
-                self.log.say(who, "Nothing to report." if not faults else "\n".join(f"{'!' * f.severity} {f.where}: {f.seen}" for f in faults), good=found["good"], faults=len(faults))
+                self.log.say(who, "Nothing to report." if not faults else "\n".join(f"{('Small. ', '', 'Serious. ')[f.severity - 1]}{f.where}: {f.seen}" for f in faults), good=found["good"], faults=len(faults))
                 out += faults
                 self.good = [g for g in found["good"] if g not in self.good][:6] + self.good
         self.good = self.good[:10]

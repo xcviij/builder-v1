@@ -83,7 +83,7 @@ export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   const u = g.userData, a = clamp(yaw - u.turn, -u.limit, u.limit), b = clamp(pitch, -u.limit * .8, u.limit * .8)
   u.ball.rotation.set(b, a, 0, 'YXZ')
   // Open lids are out of sight inside the head. A smile closes the eyes upwards, into two happy arcs.
-  const arc = smooth(.25, 1, rise) * .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(-.1, .8, rise)), low = arc > .01 ? mix(-1.25, arc, clamp((rise + .95) / 1.95)) : rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise))
+  const arc = .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(.45, 1, rise)), low = Math.min(arc, rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise))) // first the lower lid rises, then the upper one meets it
   u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1 * (1 - smooth(-.2, .6, rise)), 0, tilt * .3 * u.side, 'ZXY')
 }
 
@@ -178,10 +178,12 @@ export function buildTeeth(m, f) {
 
 /** Eyebrows are made of short hairs, so they never look painted on. Built in the brow's own frame, x running outwards. */
 export function buildBrow(b, w, th) {
-  const p = [], c = [], idx = [], r = rng(11), base = new Color(b.color ?? '#4a3020'), n = Math.round(90 * (b.dense ?? 1)), tall = u => th * mix(.75, 1, smooth(-1, -.5, u)) * mix(1, .3, smooth(-.1, 1, u)), arc = u => (b.arch ?? .24) * w * (1 - (u - .2) ** 2)
+  const p = [], c = [], idx = [], r = rng(11), base = new Color(b.color ?? '#4a3020'), n = Math.round(90 * (b.dense ?? 1)), tall = u => th * mix(.75, 1, smooth(-1, -.5, u)) * mix(1, .3, smooth(-.1, 1, u)), peak = mix(.2, -.06, smooth(.2, .34, th / w)), arc = u => (b.arch ?? .24) * w * (1 - (u - peak) ** 2) // bushy brows curve evenly: with a low inner end they would look stern
   for (let i = 0; i < n; i++) {
     const u = mix(-1, .96, (i + r()) / n), k = r() * 2 - 1, H = tall(u), len = th * mix(1.3, 2, r()) * (b.long ?? 1), lean = mix(1.35, .1, smooth(-1, .3, u)) + k * -.35, x = u * w, y = arc(u) + k * H * .62, z = -.16 * w * u * u + H * .1, d = [Math.cos(lean), Math.sin(lean)], q = th * (b.wide ?? .13) * mix(.8, 1.2, r()), at = p.length / 3, tone = mix(.75, 1.25, r())
     for (let j = 0; j <= 4; j++) { const s = j / 4, W = q * (1 - s * .9), out = H * (.34 * Math.sin(s * Math.PI) + .1), cx = x + d[0] * len * s, cy = y + d[1] * len * s * (1 - .3 * s); for (const [nx, nz] of [[-.87, -.5], [.87, -.5], [0, 1]]) { p.push(cx - d[1] * nx * W, cy + d[0] * nx * W, z - .1 * w * s * u + out + nz * W); c.push(base.r * tone, base.g * tone, base.b * tone) } if (j) { const o = at + (j - 1) * 3; for (const [m, e] of [[0, 1], [1, 2], [2, 0]]) idx.push(o + m, o + e, o + 3 + m, o + e, o + 3 + e, o + 3 + m) } }
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(idx); g.computeVertexNormals(); return g
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3)); g.setIndex(idx); g.computeVertexNormals()
+  const N = g.attributes.normal, light = (base.r + base.g + base.b) / 3, q = new THREE.Vector3(); for (let i = 0; i < N.count; i++) { q.fromBufferAttribute(N, i); q.y += .8 * light; q.z += .4 * light; q.normalize(); N.setXYZ(i, q.x, q.y, q.z) } // white hair never turns grey underneath
+  return g
 }

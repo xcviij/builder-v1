@@ -314,7 +314,7 @@ export function makeKit(tweaks = {}) {
       return spots.slice(1).map((p, i) => ({ shape: 'limb', from: spots[i].toArray(), to: p.toArray(), r, bone: on(p), blend: r * .5, ...extra }))
     }
     // A flat piece of cloth on the front or back that follows the body: c.patch({ y0: top, y1: bottom, w0: half width at the top, w1: at the bottom, x, back }).
-    def.patch = o => ({ shape: 'panel', on: skin, bone: 'chest', ...o })
+    def.patch = o => { under(); return { shape: 'panel', on: skin, bone: 'chest', ...o } } // the body is looked up first, or the patch would lie on itself
     for (const [id, name, group, a, b] of settings) { const many = Array.isArray(a), value = dig(def.settings, id) ?? (id === 'height' ? def.height : undefined) ?? (many ? a[0] : a === undefined ? '#888888' : 1); control({ id, name, group, kind: many ? 'choice' : a === undefined ? 'color' : 'number', value, ...(many ? { options: a } : { min: a, max: b }) }) }
     return def
   }
