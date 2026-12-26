@@ -63,6 +63,16 @@ def test_a_laugh_closes_the_eyes_smoothly_from_below():
 
 
 @browser
+def test_a_strap_stays_whole_when_the_arm_goes_up():
+    fox = """function build(k) { const c = k.animal({ species: 'fox', stands: 2, height: .9 }), ny = c.spots.neck[1], cy = c.spots.chest[1]
+      c.pieces.push({ name: 'strap', mat: 'leather', noFace: true, blend: .006, detail: 1, parts: c.wrap([[-.14, cy - .06, .1], [.03, cy + .015, .13], [.1, ny - .07, .07], [.115, ny - .055, 0], [.08, ny - .075, -.08], [-.1, cy - .05, -.09]], { r: .0105, lift: .008, color: '#642' }) }); return k.character(c) }"""
+    longest = ask_stage("""P.do(0, 'cheer', { for: 9 }); const tell = () => { P.root.updateMatrixWorld(true)
+      const m = P.root.children.find(m => m.userData.part === 'strap'), I = m.geometry.index.array, at = i => m.getVertexPosition(i, new V()).applyMatrix4(m.matrixWorld); let far = 0
+      for (let i = 0; i < I.length; i += 3) far = Math.max(far, at(I[i]).distanceTo(at(I[i + 1])), at(I[i + 1]).distanceTo(at(I[i + 2]))); return far }; TELL""", 1, fox)
+    assert longest < .06, longest  # a torn strap has long splinters
+
+
+@browser
 def test_who_sits_at_the_start_does_not_sit_down_first():
     first, later = ask_stage("P.do(0, 'sit', { for: 9 }); const y = t => { P.apply(t); return P.bones.hips.position.y }, tell = () => [y(0), y(1)]; TELL", 1)
     assert abs(first - later) < .02

@@ -105,7 +105,7 @@ def view(p: Project) -> dict:
                 row["built"] = bool(theatre.saved(p, model))
                 row["changed"] = bool(row["built"] and model.brief and model.brief != theatre.asked(p, holder))  # described differently since
                 if isinstance(holder, Scene):
-                    row["stale"] = bool(holder.take("clip")) and needs_clip(p, holder)  # its clip is out of date, and free to draw again
+                    row["stale"] = bool(holder.take("clip") or p.film) and needs_clip(p, holder)  # its clip is missing or out of date, and free to draw again
                     row["render_minutes"] = round(draw_minutes(p, film.clip_seconds(p, holder)) or 0, 1)
             d["part_prices"] = {k: round(v * catalog.CARE[p.care], 2) for k, v in (
                 ("character", catalog.IMAGES["claude-3d"]["portrait"]), ("place", catalog.IMAGES["claude-3d"]["place"]),

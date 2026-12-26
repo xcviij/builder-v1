@@ -37,10 +37,10 @@ export function character(d) {
 /** Patches, buttons, stitches, cords and straps: thin things on the trunk that belong to the cloth or fur under them. */
 const thin = x => x.shape === 'panel' || Math.max(x.r ?? 0, x.r0 ?? 0, x.r1 ?? 0, Array.isArray(x.size) ? Math.min(...x.size) : x.size ?? 0) < .014
 const sewn = p => { const list = p.parts.flat(9).filter(x => x && !x.op); return p.noFace && list.length && list.every(x => /^(chest|hips|neck|arm)/.test(x.bone) && thin(x)) }
-/** Bends a thin thing exactly like the surface under it, so that it never sinks in. */
-function follow(geo, covers) {
+/** Bends a thin thing exactly like the surface under it, so that it never sinks in. A strap over the shoulder stays with the body when the arm goes up. */
+function follow(geo, covers, arms) {
   const size = .035, cells = new Map(), P = geo.attributes.position, cell = v => Math.floor(v / size), key = (x, y, z) => (x + 512) * 1048576 + (y + 512) * 1024 + z + 512
-  for (const g of covers) { const C = g.attributes.position.array; for (let i = 0; i < C.length; i += 3) { const k = key(cell(C[i]), cell(C[i + 1]), cell(C[i + 2])); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([C[i], C[i + 1], C[i + 2], g, i / 3]) } }
+  for (const g of covers) { const C = g.attributes.position.array, B = g.attributes.skinIndex.array, W = g.attributes.skinWeight.array; for (let i = 0; i < C.length; i += 3) { let arm = 0; for (let j = i / 3 * 4, e = j + 4; j < e; j++) if (arms.has(B[j])) arm += W[j]; if (arm > .08) continue; const k = key(cell(C[i]), cell(C[i + 1]), cell(C[i + 2])); if (!cells.has(k)) cells.set(k, []); cells.get(k).push([C[i], C[i + 1], C[i + 2], g, i / 3]) } }
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i); let best = size * size, n = null
     for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (let c = -1; c < 2; c++) for (const q of cells.get(key(cell(x) + a, cell(y) + b, cell(z) + c)) ?? []) { const d = (q[0] - x) ** 2 + (q[1] - y) ** 2 + (q[2] - z) ** 2; if (d < best) { best = d; n = q } }
@@ -69,7 +69,7 @@ export class Actor {
       const here = p === home && (mouth || def.face.eyes), W = mouth?.W
       const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null
       const { geo, paints } = sculptGeometry(here ? [p.parts, sockets(def.face.eyes), mouth?.parts ?? []] : p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index, focus: here && mouth ? [{ at: mouth.O.toArray(), r: W * 1.9, cell: W * .075 }] : [], tint: color })
-      if (sewn(p)) follow(geo, covers); else covers.push(geo)
+      if (sewn(p)) follow(geo, covers, new Set(names.flatMap((n, i) => /^(arm|fore|hand|wing)/.test(n) ? [i] : []))); else covers.push(geo)
       const moves = mouth && p.parts.flat(9).some(x => x?.bone === 'head') && addShapes(geo, mouth, eyeZones, ['nose', 'horns', 'glasses'].includes(p.name))
       if (here && mouth) { // the inside of the mouth is wet, and never takes the colors painted on the face
         const P = geo.attributes.position, deep = new Uint8Array(P.count), q = new V3(), skin = [], wet = [], I = geo.index.array; for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); if (q.distanceTo(mouth.O) < W * 3.2 && q.clone().sub(mouth.O).dot(mouth.dir) < W * .3) deep[i] = sdf(this.headParts, q.x, q.y, q.z) < -W * .11 && Math.abs(q.clone().sub(mouth.O).dot(mouth.up)) < mouth.tall * 1.4 && Math.abs(q.x - mouth.O.x) < W * 1.1 ? 1 : 0 }
