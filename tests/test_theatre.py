@@ -13,11 +13,12 @@ import cv2
 import numpy as np
 import pytest
 
-from studio import catalog, claude, config, render3d, sampler, server, theatre
+from studio import blender, catalog, claude, config, render3d, sampler, server, theatre, tools
 from studio.engines import EngineError
 from studio.media import ffmpeg, run
+from studio.pipeline import draw_minutes
 from studio.render3d import SceneError
-from tests.test_studio import OFFLINE, cast_film, client, finish, home, pretend_depth, small_frames  # noqa: F401
+from tests.test_studio import OFFLINE, cast_film, client, finish, home, make_project, pretend_depth, small_frames  # noqa: F401
 
 pytestmark = pytest.mark.skipif(not render3d.ready(), reason="needs: python -m playwright install chromium")
 
@@ -227,3 +228,32 @@ def test_the_briefs_hold_the_examples_and_no_unfilled_gaps():
         for design in catalog.DESIGNS:
             text = theatre.brief(kind, design)
             assert not re.search(r"\{(\w+_settings|fox|person|place|scene|moods|acts|bones|design|hair|sounds)\}", text) and "function" in text
+
+
+def test_the_time_estimate_follows_what_this_computer_did():
+    p = make_project(engines={**OFFLINE, "image": "claude-3d", "video": "claude-motion"}, renderer="quick")
+    assert draw_minutes(p, 60) == catalog.IMAGES["claude-3d"]["render"]
+    million = p.size[0] * p.size[1] / 1e6
+    tools.learn("quick", 30 / million)  # thirty seconds of work for each second of film
+    assert draw_minutes(p, 60) == pytest.approx(30, abs=.1)
+    tools.learn("quick", 10 / million)
+    assert 10 < draw_minutes(p, 60) < 30  # one fast clip does not turn it around
+    p.renderer = "film"
+    assert draw_minutes(p, 60) == blender.minutes(60, p.size, p.quality)
+
+
+@pytest.mark.full_size
+def test_the_example_can_be_changed_and_cut_again_without_any_key(client):
+    if not (config.PACKAGE / "example" / "project.json").exists():
+        pytest.skip("the example film is not in this copy")
+    server.store.example()
+    server.store.load()
+    p = next(p for p in server.store.projects.values() if p.demo)
+    base, film = f"/api/projects/{p.id}", p.film
+    assert client.patch(base, json={"levels": {"music": .5}}).json()["quote"]["likely"] == 0
+    assert client.post(f"{base}/build", json={}).status_code == 200
+    d = finish(client, p.id, 240)
+    assert (d["status"], d["error"], d["spent"], d["outdated"]) == ("ready", "", 0, False) and d["film"] != film
+    p.scenes[0].chosen.pop("image")  # now Claude has to direct a scene again, so the key is asked for
+    p.scenes[0].takes = [t for t in p.scenes[0].takes if t.kind != "image"]
+    assert "Anthropic key" in client.post(f"{base}/build", json={"approve": 5}).json()["detail"]

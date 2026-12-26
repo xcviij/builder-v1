@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 import urllib.request
@@ -55,3 +56,23 @@ def fetch(url: str, sha256: str, dest: Path, what: str, report=lambda done: None
                 return dest
             part.unlink()  # damaged or changed: start again once
         raise DownloadError(f"{what} did not arrive intact, so it was not used. Try again later.")
+
+
+def _speeds() -> dict:
+    try:
+        return json.loads((folder() / "speed.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def speed(what: str) -> float | None:
+    """How fast this computer turned out to be at a job, once it has done it."""
+    return _speeds().get(what)
+
+
+def learn(what: str, seconds: float) -> None:
+    """Remember how long a job took, leaning towards the latest times."""
+    known = _speeds()
+    known[what] = round(known[what] * .6 + seconds * .4 if what in known else seconds, 3)
+    folder().mkdir(parents=True, exist_ok=True)
+    (folder() / "speed.json").write_text(json.dumps(known))

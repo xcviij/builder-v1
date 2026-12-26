@@ -322,7 +322,8 @@ def approve(p: Project, amount: float) -> None:
 def build(pid: str, body: Approve):
     p = project(pid)
     idle(p)
-    check_keys(p.engines)
+    if quote(p)["likely"]:  # cutting the film again after a change by hand needs no key
+        check_keys(p.engines)
     approve(p, body.approve)
     # Pressing the button on a reviewed script, or on anything already under way, means carry on to the film.
     approved = p.status == "review" or any(s.takes for s in p.scenes)

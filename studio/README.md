@@ -22,6 +22,11 @@ and a 27 MB depth model once.
 every part open: characters, sets, scenes, music, sounds and the crew's notes. Turn the characters round, move the sliders,
 edit the code and redraw a scene. None of that needs a key or costs anything. If you delete it, it stays away.
 
+How it was made: while this app was being built, Claude agents took every role in the crew. They wrote the characters, sets, scenes
+and music as programs, inspected the pictures without seeing the code, and repaired what the inspectors found. The app's own checks,
+drawing, voices and mixing did the rest. No AI picture or video generator was used. The agents were not called through the API, so
+the example shows no cost. A film you make yourself does go through the API, and its crew may do better or worse than this one.
+
 ## Quality modes
 
 | | Script | Pictures | Movement | Voice | 30 seconds | 3 minutes |
@@ -107,7 +112,7 @@ Every character, place, scene and the music has its own page with a live 3D view
 
 Drawing happens on your computer. The first time, the app downloads a browser for it (about 200 MB). There are two renderers:
 
-- **Quick**: about 12 minutes per minute of film without a graphics card.
+- **Quick**: about 15 to 30 minutes per minute of film without a graphics card, depending on the set. The app measures your computer and corrects its estimate.
 - **Film**: [Blender](https://www.blender.org) Cycles, for real light, shadows and fur. The app downloads it once (about 400 MB). It uses your
   graphics card if Blender supports it. Without one it is slow: on 4 processor cores, a minute of film took about 3 hours in *Draft*, and
   *Good* would need more than a day. Render one scene first. It also wants about 8 GB of free memory for a detailed set. The app shows its

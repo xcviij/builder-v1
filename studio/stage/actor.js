@@ -90,7 +90,8 @@ export class Actor {
       const here = p === home && (mouth || def.face.eyes), W = mouth?.W
       const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => eyeZones.some(([c, r]) => Math.hypot(x - c.x, y - c.y, z - c.z) < r * 1.3) && mouthDistance(mouth, x, y, z) > W * .06 ? 1 : sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null
       const { geo, paints } = sculptGeometry(here ? [p.parts, sockets(def.face.eyes), mouth?.parts ?? []] : p.parts, { blend: p.blend ?? .04, detail: p.detail ?? 1, bones: index, focus: here ? [...(mouth ? [{ at: mouth.O.toArray(), r: W * 1.9, cell: W * .075 }] : []), ...(def.face.eyes?.lids ? eyeZones.map(([q, r]) => ({ at: [q.x, q.y, q.z + r * .35], r: r * 1.12, cell: r * .085 })) : [])] : [], tint: color })
-      if (sewn(p)) follow(geo, covers, new Set(names.flatMap((n, i) => /^(arm|fore|hand|wing)/.test(n) ? [i] : []))); else covers.push(geo)
+      // Never like a hand that hangs beside it, down to the thumb, nor like the head above it.
+      if (sewn(p)) follow(geo, covers, new Set(names.flatMap((n, i) => { for (let b = n; b; b = this.parent[b]) if (/^(arm|wing|head)/.test(b)) return [i]; return [] }))); else covers.push(geo)
       if (here && design.facets) panes(geo, this.headParts, eyeZones, mouth)
       const moves = mouth && p.parts.flat(9).some(x => x?.bone === 'head') && addShapes(geo, mouth, cheekZones, ['nose', 'horns', 'glasses'].includes(p.name))
       if (here && eyeZones.length) { const P = geo.attributes.position, A = new Float32Array(P.count), q = new V3(); for (let i = 0; i < P.count; i++) { q.fromBufferAttribute(P, i); for (const [c, r] of eyeZones) A[i] = Math.max(A[i], smooth(1.45, 1.1, q.distanceTo(c) / r)) } geo.setAttribute('aCalm', new THREE.BufferAttribute(A, 1)) }
@@ -339,7 +340,7 @@ export class Actor {
     const v = this.spoken?.(t); w.close = 1 - smooth(0, .16, open); w.open = open * .95
     if (v) { for (const k in v) w[k] = v[k]; w.open = Math.max(w.open * .25, v.open); w.close = Math.max(v.close ?? 0, 1 - smooth(0, .1, w.open + (v.upper ?? 0))) } else { w.narrow = talk * smooth(.45, .1, round) * .9; w.wide = talk * smooth(.55, .9, round) * .8 }
     const happy = Math.max(0, M[4]) * (1 - talk * .3), odd = this.def.face.crooked ?? .12; w.smileL = happy * (1 + odd); w.smileR = happy * (1 - odd); w.frown = Math.max(0, -M[4]) * (1 - talk * .3); w.wide += (M[6] - 1) * .8; if (w.wide < 0) { w.narrow -= w.wide; w.wide = 0 } if (M[4] > .8) w.upper = Math.max(w.upper, .25 * open)
-    if (c.puff) { w.puff = c.puff; w.narrow = Math.max(w.narrow, c.puff * .8); w.wide *= 1 - c.puff; w.smileL *= 1 - .6 * c.puff; w.smileR *= 1 - .6 * c.puff }
+    if (c.puff) { w.puff = c.puff * 1.5; w.narrow = Math.max(w.narrow, c.puff * .8); w.wide *= 1 - c.puff; w.smileL *= 1 - .6 * c.puff; w.smileR *= 1 - .6 * c.puff }
     for (const m of this.faces) SHAPES.forEach((n, i) => { m.morphTargetInfluences[i] = w[n] })
     if (this.jaw) { this.jaw.rotation.x = w.open * .16 * this.lips.gape; this.jaw.position.y = this.jaw.userData.y ??= this.jaw.position.y; this.jaw.position.y -= w.open * this.lips.W * .62 * this.lips.gape; this.jaw.position.z = (this.jaw.userData.z ??= this.jaw.position.z) - this.lips.W * .4 * (1 - smooth(0, .22, w.open)) }
   }
@@ -382,7 +383,7 @@ export const ACTS = {
   give: { time: 2, f: (c, w) => { both(c, (s, k) => { c.arm[s] = { local: [-k * .16, -.22, .82], w } }); c.rot('chest', 6 * w) } },
   blow: { time: 1.4, f: (c, w, u, a) => { // a whistle, a horn, a dandelion: breathe in, then blow with round cheeks
     const T = a.for, go = smooth(.26 * T, .36 * T, u) * (1 - smooth(.8 * T, .95 * T, u)); grip(c, a.hand, [.9, .35, .55], w); if (!c.quad) c.arm[a.hand] = { local: [0, .1, .6], mouth: .085, w, pole: [a.hand === 'L' ? 1.2 : -1.2, -.45, -.1] }
-    c.rot('chest', (-9 * (1 - go) + 5 * go) * w); c.rot('head', (-5 * (1 - go) + 3 * go) * w); c.puff = go * w; c.blink = Math.max(c.blink, .32 * go * w) } },
+    c.rot('chest', (-9 * (1 - go) + 5 * go) * w); c.rot('head', (-5 * (1 - go) + 3 * go) * w); c.puff = go * w; c.merry = Math.max(c.merry ?? 0, .92 * go * w) } }, // eyes squeezed shut above round cheeks: anyone sees that this takes breath
   hips: { time: 3, f: (c, w) => both(c, (s, k) => { grip(c, s, [1.1, 1.2, .7], w); c.arm[s] = { local: [k * .16, -.58, .2], w, pole: [k * 1.4, .05, -.2] }; if (k > 0) { c.rot('chest', -5 * w); c.rot('head', -3 * w) } }) },
   cover: { time: 2, f: (c, w) => { both(c, (s, k) => { grip(c, s, [.05, .1, 0], w); c.arm[s] = { local: [-k * .16, .26, .42], w } }); c.rot('head', 14 * w) } },
   nod: { time: 1.1, f: (c, w, u) => c.rot('head', 13 * w * Math.sin(u * 11)) },

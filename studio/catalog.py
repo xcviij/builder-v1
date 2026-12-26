@@ -24,7 +24,7 @@ IMAGES = {
     "backdrop": {"label": "Built-in backdrops", "tier": "free",
                  "blurb": "Instant and offline. Painted scenery, no characters"},
     "claude-3d": {"label": "Claude 3D", "tier": "paid", "key": "anthropic", "flat": 0.85, "portrait": 1.3, "place": 0.9,
-                  "puppets": True, "stretch": 1.8, "minutes": 4, "render": 12,  # minutes per minute of film, without a graphics card
+                  "puppets": True, "stretch": 1.8, "minutes": 4, "render": 20,  # minutes per minute of film, without a graphics card
                   "blurb": "A crew of Claude agents builds sculpted characters and real 3D sets in code, inspects them, repairs them and directs every scene"},
     "claude-art": {"label": "Claude cut-outs", "tier": "paid", "key": "anthropic", "flat": 0.08, "portrait": 0.2, "place": 0.1,
                    "puppets": True, "minutes": 0.3,

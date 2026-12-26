@@ -352,7 +352,7 @@ export function makeKit(tweaks = {}) {
       return k.mesh(g, m, o)
     },
     ball: (r, m, o = {}) => { const big = Math.max(...arr(r, .5)), n = big < .02 ? 12 : big < .07 ? 18 : big < .2 ? 28 : 40; return k.mesh(new THREE.SphereGeometry(1, n, Math.round(n * .7)).scale(...arr(r, .5)), m, o) },
-    cylinder: (r0, r1, h, m, o) => k.mesh(new THREE.CylinderGeometry(r1, r0, h, 28, 1), m, o),
+    cylinder: (r0, r1, h, m, o) => k.mesh(new THREE.CylinderGeometry(r1, r0, h, Math.round(Math.min(96, Math.max(28, 28 + 48 * Math.max(r0, r1)))), 1), m, o), // a wide one, such as a rug, needs more sides to look round
     lathe: (pts, m, o) => k.mesh(new THREE.LatheGeometry(new THREE.SplineCurve(pts.map(p => new THREE.Vector2(...p))).getPoints(pts.length * 6), 40), m, o),
     tube: (pts, r, m, o) => k.mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new V3(...p))), pts.length * 8, r, 10), m, o),
     extrude(pts, d, m, o) { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), g = new THREE.ExtrudeGeometry(s, { depth: d, bevelEnabled: true, bevelSize: Math.min(.02, d / 4), bevelThickness: Math.min(.02, d / 4), bevelSegments: 2 }); g.translate(0, 0, -d / 2); return k.mesh(g, m, o) },

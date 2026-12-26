@@ -259,7 +259,7 @@ async function crewLog(p) {
   for (const e of rows) { const k = `${e.work}/${e.run}`; if (!jobs.has(k)) jobs.set(k, []); jobs.get(k).push(e); }
   const title = w => { const [kind, id] = w.split(':'); return kind === 'score' ? 'Music' : kind === 'look' ? 'Design type' : kind === 'scene' ? `Scene ${p.scenes.findIndex(s => s.id === id) + 1 || '(removed)'}` : [...p.characters, ...p.places].find(x => x.id === id)?.name ?? 'Removed'; };
   box.innerHTML = [...jobs.values()].reverse().map((list, i) => `<details class="panel job" ${i ? '' : 'open'}><summary><b>${esc(title(list[0].work))}</b> <span class="soft small">${count(list.length, 'step')}, ${new Date(list[0].t * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></summary>
-    <ol class="log">${list.map(e => `<li class="${esc(e.role)}"><b>${esc(e.who)}</b><div><p>${esc(e.text)}</p>
+    <ol class="log">${list.map(e => `<li><b>${esc(e.who)}</b><div><p>${esc(e.text)}</p>
       ${e.picture ? `<a href="/media/${p.id}/${e.picture}" target="_blank"><img alt="What was seen" loading="lazy" src="/media/${p.id}/${e.picture}"></a>` : ''}
       ${e.code ? `<div class="actions"><a class="small" href="/media/${p.id}/${e.code}" target="_blank">Read the code</a><button class="small" data-draft="${esc(e.code)}" data-work="${esc(e.work)}">Use this draft</button></div>` : ''}</div></li>`).join('')}</ol></details>`).join('');
 }

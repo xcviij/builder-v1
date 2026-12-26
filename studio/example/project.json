@@ -1,0 +1,914 @@
+{
+ "id": "f0c5a11de001",
+ "idea": "A young fox keeps everything the sea forgets. One evening she finds a brass whistle, and sets out to find who lost it.",
+ "verbatim": false,
+ "title": "The Fox Who Kept Lost Things",
+ "style": "animated",
+ "design": "film",
+ "care": "quick",
+ "renderer": "quick",
+ "quality": "draft",
+ "aspect": "landscape",
+ "length": 45,
+ "engines": {
+  "writer": "claude",
+  "image": "claude-3d",
+  "video": "claude-motion",
+  "voice": "kokoro"
+ },
+ "narrator": "bm_george",
+ "captions": true,
+ "music": true,
+ "review": false,
+ "pace": "normal",
+ "tone": "auto",
+ "audience": "everyone",
+ "view": "narrator",
+ "notes": "",
+ "look_notes": "",
+ "voice_speed": 1.0,
+ "caption_style": "classic",
+ "sounds": true,
+ "resolution": 720,
+ "seed": 11,
+ "mood": "wonder",
+ "characters": [
+  {
+   "takes": [
+    {
+     "id": "f0c8b94069fe",
+     "kind": "portrait",
+     "engine": "claude-3d",
+     "file": "portrait-f0c8b94069fe.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "5545d62d908cf934",
+     "made_from": "",
+     "issues": [
+      "Picture 1, second row, first picture, in front of the forehead: While she walks, a dark piece of the far brow still stands in front of the forehead. It is even a little thicker than before; only its lower tip touches the head, and above that light background shows between it and the fur.",
+      "Bottom left picture, the brow on the left at the edge of the head: The gap to the forehead has become narrower, but the outer end of the brow still lies completely outside the outline of the head. It stands beside the orange fur like a small dark hook, with a thin lighter line in between."
+     ],
+     "good": [
+      "The outline with the large ears, dark ear tips, broad cheeks and bushy tail is recognized as a fox at once",
+      "Rust-orange fur, cream belly and dark paws match the description exactly and look soft and thick",
+      "The teal of the neckerchief with its cream dots stands out beautifully against the orange",
+      "Head and body proportions make her look young and curious",
+      "The blue feather behind the ear is a clear, charming mark from the front and from behind",
+      "Large glossy eyes that can be read even in the small pictures",
+      "Very large, glossy brown eyes low on the face with big pupils and one clear highlight, they win you over at once",
+      "The small mouth sits close under the round dark nose and has a gentle smile in the calm face",
+      "The laughing mouth with a soft pink tongue is friendly and free of menacing teeth",
+      "Calm, happy and sad can be told apart at once, also by the ears and brows"
+     ],
+     "by_hand": false,
+     "created": 1798249503.9170704
+    },
+    {
+     "id": "bf0305a8d736",
+     "kind": "portrait",
+     "engine": "claude-3d",
+     "file": "portrait-bf0305a8d736.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "5545d62d908cf934",
+     "made_from": "",
+     "issues": [
+      "Picture 2, bottom right and bottom left, the light cheek fur, and picture 1, top row, third picture: From the front the cheek fur now lies close to the head, hangs down softly and has the color of the cheek. From the side and in the happy face, however, the strands are still long, straight and stiff. There they form a bright, slanting band with a hard step to the orange fur behind it, which still looks like a brush or fringe that has been stuck on."
+     ],
+     "good": [
+      "The outline with the large ears, dark ear tips, broad cheeks and bushy tail is recognized as a fox at once",
+      "Rust-orange fur, cream belly and dark paws match the description exactly and look soft and thick",
+      "The brows stay on the forehead while she walks and waves and from the side",
+      "The teal neckerchief lies on the neck like real cloth, with folds, cream dots and a small knot at the nape",
+      "The satchel with light stitches, rubbed edges and gold buckle reads as worn leather, and its strap runs cleanly across chest and back",
+      "The blue feather behind the ear is a clear, charming mark from the front and from behind",
+      "The brows lie on the forehead from every side now; no end stands free in the air any more",
+      "Very large, glossy brown eyes low on the face with big pupils and one clear highlight, they win you over at once",
+      "The small mouth sits close under the round dark nose and has a gentle smile in the calm face",
+      "The laughing mouth with a soft pink tongue is friendly and free of menacing teeth"
+     ],
+     "by_hand": false,
+     "created": 1798253338.1099842
+    }
+   ],
+   "chosen": {
+    "portrait": "bf0305a8d736"
+   },
+   "locked": false,
+   "id": "5fb742b1773d",
+   "name": "Rusty",
+   "look": "A curious young fox, about nine, with rust-orange fur, cream cheeks and belly, dark socks and ears that are a little too big. She wears a teal neckerchief, a worn leather satchel with a gold buckle and a blue feather behind one ear.",
+   "noun": "fox",
+   "kind": "child",
+   "voice": ""
+  },
+  {
+   "takes": [
+    {
+     "id": "272291e29961",
+     "kind": "portrait",
+     "engine": "claude-3d",
+     "file": "portrait-272291e29961.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "691f076c7b77aa37",
+     "made_from": "",
+     "issues": [
+      "Picture 3, second row, first picture, the orange patch on the chest while he walks: The new fold of the coat runs right through the patch. Its upper half sinks into the yellow cloth and a yellow stripe cuts through the middle, so that only a little more than half of the orange is still visible and the patch looks torn. While standing it is still whole."
+     ],
+     "good": [
+      "Yellow coat, blue cap, white beard and dark boots give strong, clear colors that are recognized at once even when small",
+      "The outline with bobble cap, long beard and round belly is unmistakable from the front and from the side",
+      "The orange patch with its coarse stitches is easy to see and tells of his life",
+      "The red cord now runs all the way round the neck and hangs down empty with its ring",
+      "The boots with thick soles and turned-down grey tops look solid and well made",
+      "The large clear blue eyes make him friendly from a distance as well",
+      "The eyes are large, clear blue and glossy, with big dark pupils and one bright highlight, and they look kind",
+      "The open laughing mouth in the bottom left picture is clearly visible under the moustache, with a soft tongue and no menacing teeth",
+      "The round, soft nose grows naturally out of the face",
+      "The sad face is understood at once from the slanting brows and lowered lids"
+     ],
+     "by_hand": false,
+     "created": 1798248180.8114035
+    },
+    {
+     "id": "c5ac43cd3d0c",
+     "kind": "portrait",
+     "engine": "claude-3d",
+     "file": "portrait-c5ac43cd3d0c.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "691f076c7b77aa37",
+     "made_from": "",
+     "issues": [
+      "Picture 4, bottom right, the hair at the back of the head below the cap, and picture 3, top row, third and fourth picture: The hair at the back is much shorter than before and ends in a hard step: a pointed strand hangs down behind the beard, then comes a notch, then a thick clump that stands out at the back. Below it the neck is long and bare. It looks as if a piece had been cut out of the hair; before, it fell softly down to the nape."
+     ],
+     "good": [
+      "The orange patch now stays whole while he walks and waves, and it is easy to see",
+      "Yellow coat, blue cap, white beard and dark boots give strong, clear colors that are recognized at once even when small",
+      "The outline with bobble cap, long beard and round belly is unmistakable",
+      "The flat, stitched collar, the pockets and the pleated hem make the coat a real garment",
+      "The red cord runs all the way round the neck and hangs down empty with its ring",
+      "The trousers fall over the solid boots in a soft fold like real cloth",
+      "The large, clear blue eyes with big pupils and one bright highlight look kind and awake",
+      "The calm face has a small, clearly visible smile under the moustache",
+      "Beard, moustache and brows are really white and made of fine single strands",
+      "In the happy face the lower lids lift, so that eyes and mouth laugh together"
+     ],
+     "by_hand": false,
+     "created": 1798251105.130427
+    }
+   ],
+   "chosen": {
+    "portrait": "c5ac43cd3d0c"
+   },
+   "locked": false,
+   "id": "b7baa236465a",
+   "name": "Oskar",
+   "look": "A broad, gentle old fisherman with a full white beard, bushy white brows and kind blue eyes. He wears a yellow oilskin coat with an orange patch over a blue roll-neck, a navy knitted cap, dark green boots, and an empty red cord round his neck.",
+   "noun": "fisherman",
+   "kind": "man",
+   "voice": ""
+  }
+ ],
+ "places": [
+  {
+   "takes": [
+    {
+     "id": "0a885527eb00",
+     "kind": "set",
+     "engine": "claude-3d",
+     "file": "set-0a885527eb00.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "feb0213462f349e1",
+     "made_from": "",
+     "issues": [
+      "Picture 1, bottom right (from above), top right and bottom left: surroundings: The den stands alone on a flat, bare sheet of sand that runs to a straight waterline, with nothing but a few pebbles near the opening. From above the far edge of the sea is also visible as a straight border with corners."
+     ],
+     "good": [
+      "The round rug in the middle leaves a clear, level stage with enough room to walk, turn round and kneel",
+      "The round brass porthole in the center of the back wall shows sea and horizon and draws the eye",
+      "The dark wooden ribs lead the view inward in repeating arches and give the inside real depth",
+      "Warm sand and wood against a violet starry dusk sky and moonlit sea create a fitting mood of wonder",
+      "Bunting, trunk, cushions, books, rope coil and the boot used as a flower pot tell small stories about who lives here",
+      "The rust-orange fox with her teal scarf will stand out well against brown wood and pale sand"
+     ],
+     "by_hand": false,
+     "created": 1798238184.1033232
+    }
+   ],
+   "chosen": {
+    "set": "0a885527eb00"
+   },
+   "locked": false,
+   "id": "d94262a726de",
+   "name": "Den",
+   "look": "The inside of an upturned fishing boat at dusk, with a round brass porthole that looks out to sea, shelves of found things such as bottles, shells, clocks and jars, a ship's wheel, a round rug, lanterns and glass floats."
+  },
+  {
+   "takes": [
+    {
+     "id": "93dc1f0f555f",
+     "kind": "set",
+     "engine": "claude-3d",
+     "file": "set-93dc1f0f555f.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "ae3c6d0ecf3944ff",
+     "made_from": "",
+     "issues": [],
+     "good": [
+      "The wide, level paved area in the middle leaves plenty of clear room for running, jumping and the meeting at the bench",
+      "Clear depth in layers: paving, quay edge with bollards and rope, boats, lighthouse, hazy hills",
+      "The orange, cream and blue houses with red roofs give a cheerful, readable harbor palette",
+      "The large soft evening sky leaves open space over the sea for the flock of gulls",
+      "Lighthouse, string lights and the old street lamp give the place its own character",
+      "Barrels, crates and bollards stand firmly on the ground and are believable in size"
+     ],
+     "by_hand": false,
+     "created": 1798238184.104274
+    }
+   ],
+   "chosen": {
+    "set": "93dc1f0f555f"
+   },
+   "locked": false,
+   "id": "6cb48c3ccb9a",
+   "name": "Quay",
+   "look": "A small old harbor in golden evening light, with a paved quay, painted houses with lit windows, a teal bench facing the water, bollards and rope, crates, a drying net, sailing boats and far hills."
+  }
+ ],
+ "score": {
+  "takes": [
+   {
+    "id": "cf34ed5091a6",
+    "kind": "score",
+    "engine": "claude",
+    "file": "score-cf34ed5091a6.m4a",
+    "cost": 0.0,
+    "duration": 35.09,
+    "note": "",
+    "source": "",
+    "segments": [],
+    "tweaks": {},
+    "brief": "",
+    "made_from": "",
+    "issues": [
+     "Picture 1, scene 5, dark speech area from bar 2 to the start of bar 4 (about 28.8 to 32.9 s): Under the narrator's most important sentence, \"They are only waiting for someone to bring them home\", six instruments play at once: fiddle in the high register at mf and the highest level of the whole score, accordion, strings, cello and harp at mf or mp, and glockenspiel. The climax of the melody (G5, B5, D6, E6) lies fully on the words, while only about two seconds of music are left free after them."
+    ],
+    "good": [
+     "A short, singable opening melody (G, B, D rising to E and falling back to D) that a listener can hum",
+     "The melody returns in the fiddle at the handover and an octave higher in the last scene, so the story closes its circle",
+     "Scene 3 turns to A minor with a lone low cello, thin chords and a slower pulse, which fits the lonely old man and the empty sky",
+     "The suspended chords at the end of scenes 1 and 2 and at the start of scene 5 build expectation before the next event",
+     "The instruments change with the story: kalimba for the den, celesta for the riddle, cello for Oskar, fiddle for the joy",
+     "The ending is clear: C and D lead home to G, the volume falls, and the little whistle call answers on top"
+    ],
+    "by_hand": false,
+    "created": 1798241972.5113482
+   },
+   {
+    "id": "602d91572ab5",
+    "kind": "score",
+    "engine": "claude",
+    "file": "score-602d91572ab5.m4a",
+    "cost": 0.0,
+    "duration": 35.09,
+    "note": "",
+    "source": "",
+    "segments": [],
+    "tweaks": {},
+    "brief": "",
+    "made_from": "",
+    "issues": [],
+    "good": [
+     "A short, singable opening melody (G, B, D rising to E and falling back to D) that returns in the fiddle at the handover in scene 4 and again in scene 5",
+     "Scene 3 turns to A minor with a slower pulse, a lone low cello and very few notes, which fits the lonely old man and the empty sky",
+     "Scene 4 keeps the quiet pace of 88 beats a minute under Rusty's shy question and only opens up with fiddle and flowing harp when Oskar recognises his whistle",
+     "Scene 5 stays soft and thin under the narrator, with the fiddle in the middle register, so that the words remain clear",
+     "The rising harp over the suspended chord at the start of scene 5 and the livelier pulse announce the gulls",
+     "The harmony leads home clearly from C and D to G, and the small whistle call on D and E is a fitting last thought"
+    ],
+    "by_hand": false,
+    "created": 1798246234.5736191
+   }
+  ],
+  "chosen": {
+   "score": "602d91572ab5"
+  },
+  "locked": false,
+  "id": "score",
+  "wish": ""
+ },
+ "look": {
+  "takes": [],
+  "chosen": {},
+  "locked": false,
+  "id": "look",
+  "wish": ""
+ },
+ "levels": {},
+ "chapters": [
+  {
+   "title": "The Fox Who Kept Lost Things",
+   "mood": "wonder",
+   "summary": "",
+   "scenes": 5
+  }
+ ],
+ "planned": true,
+ "written": true,
+ "scenes": [
+  {
+   "takes": [
+    {
+     "id": "6eb7b78e2cfb",
+     "kind": "voice",
+     "engine": "kokoro",
+     "file": "voice-6eb7b78e2cfb.wav",
+     "cost": 0.0,
+     "duration": 5.824013605442177,
+     "note": "",
+     "source": "",
+     "segments": [
+      [
+       0.0,
+       5.824,
+       "Under an old, upturned boat lived Rusty, a fox who kept everything the sea forgot."
+      ]
+     ],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798239659.9279954
+    },
+    {
+     "id": "4c04f37e575a",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-4c04f37e575a.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "b6656fe6ed0fba34",
+     "made_from": "2830c125d66b2877",
+     "issues": [
+      "Picture 1, bottom row, 2nd and 3rd picture (shot 3): As soon as Rusty faces the camera, her head and ear cover the starfish on the shelf, so the reason for her pride is hidden. In the last picture the ear tips also touch the top edge of the frame."
+     ],
+     "good": [
+      "The opening wide view shows the whole warm den with shelves, porthole, wheel and glass floats and sets the place at once",
+      "The camera moves gently toward her during the walk, and the bright rug leads the eye to her",
+      "The change from wide view to side view to front view gives the scene a clear build-up",
+      "The big shining eyes and friendly face in the last picture end the scene on an appealing portrait",
+      "The soft background with warm light keeps her orange fur and teal scarf well separated in shot 3"
+     ],
+     "by_hand": false,
+     "created": 1798239679.224621
+    },
+    {
+     "id": "6df22ae0ca6e",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-6df22ae0ca6e.mp4",
+     "cost": 0.0,
+     "duration": 8.374013605442178,
+     "note": "Quick renderer",
+     "source": "4c04f37e575a",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "9f8a65214ad04716",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798265484.4557269
+    }
+   ],
+   "chosen": {
+    "voice": "6eb7b78e2cfb",
+    "image": "4c04f37e575a",
+    "clip": "6df22ae0ca6e"
+   },
+   "locked": false,
+   "id": "den1",
+   "narration": "Under an old, upturned boat lived Rusty, a fox who kept everything the sea forgot.",
+   "visual": "Rusty carries a starfish across her den and sets it on the shelf with her other treasures. Then she turns round, hands on her hips, proud.",
+   "motion": "She walks in, reaches up to the shelf, steps back and looks proud.",
+   "atmosphere": "dust",
+   "characters": [
+    "Rusty"
+   ],
+   "place": "Den",
+   "shot": "wide",
+   "camera": "push_in",
+   "ambience": "sea",
+   "cast_fixed": false,
+   "chapter": 0,
+   "status": ""
+  },
+  {
+   "takes": [
+    {
+     "id": "c08b9208e008",
+     "kind": "voice",
+     "engine": "kokoro",
+     "file": "voice-c08b9208e008.wav",
+     "cost": 0.0,
+     "duration": 6.040000000000001,
+     "note": "",
+     "source": "",
+     "segments": [
+      [
+       0.0,
+       2.347,
+       "A whistle! Now, who would lose a thing like you?"
+      ],
+      [
+       2.627,
+       3.413,
+       "But a whistle, she thought, is always calling somebody."
+      ]
+     ],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798239664.2824252
+    },
+    {
+     "id": "42c05c49220c",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-42c05c49220c.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "f42ebce5196a8647",
+     "made_from": "bbdae5f2241720e8",
+     "issues": [
+      "Serious. 1.2 s: As she bends down, heavy bare lids cover most of her eyes, only slivers of white show, and the mouth hangs slightly open. She looks ill or half asleep, facing the camera. This is the one creepy picture in the film."
+     ],
+     "good": [
+      "The first shot shows Rusty completely from ears to feet, with the whistle in front of her and the porthole behind",
+      "The paw now closes round the whistle from below, and it stays in the same paw in shots 2, 3 and 4",
+      "The whistle has a clear, recognisable shape with mouthpiece, round body and cord",
+      "The big, shining open eyes in shots 2 and 4 are lively and lovable",
+      "Shot 3 leads the look clearly from Rusty's profile to the glowing porthole",
+      "The lowered brows with wide eyes and a small smile in shot 4 show that she has made up her mind"
+     ],
+     "by_hand": false,
+     "created": 1798243500.8567035
+    },
+    {
+     "id": "e5da498ec9b2",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-e5da498ec9b2.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "c413b8e98ed9cb5c",
+     "issues": [
+      "2.2 s: The highlight of her far eye still shows as a white dot beside the muzzle.",
+      "0.2 s: The whistle on the rug is a pale disc and cannot be recognized yet."
+     ],
+     "good": [
+      "The creepy picture is defused and the note now has a moment of its own"
+     ],
+     "by_hand": false,
+     "created": 1798265295.4983456
+    },
+    {
+     "id": "8f3b509d0bbb",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-8f3b509d0bbb.mp4",
+     "cost": 0.0,
+     "duration": 7.54,
+     "note": "Quick renderer",
+     "source": "e5da498ec9b2",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "1b5d0145f0f72d0c",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798265633.4529607
+    }
+   ],
+   "chosen": {
+    "voice": "c08b9208e008",
+    "image": "e5da498ec9b2",
+    "clip": "8f3b509d0bbb"
+   },
+   "locked": false,
+   "id": "den2",
+   "narration": "Rusty: A whistle! Now, who would lose a thing like you?\nBut a whistle, she thought, is always calling somebody.",
+   "visual": "Rusty picks a brass whistle up from the rug and studies it. It gives a small note. She looks to the porthole, and makes up her mind.",
+   "motion": "She picks it up, tilts her head, is startled by the note, looks out and nods.",
+   "atmosphere": "dust",
+   "characters": [
+    "Rusty"
+   ],
+   "place": "Den",
+   "shot": "close-up",
+   "camera": "push_in",
+   "ambience": "sea",
+   "cast_fixed": false,
+   "chapter": 0,
+   "status": ""
+  },
+  {
+   "takes": [
+    {
+     "id": "f892196cb9dd",
+     "kind": "voice",
+     "engine": "kokoro",
+     "file": "voice-f892196cb9dd.wav",
+     "cost": 0.0,
+     "duration": 5.482675736961451,
+     "note": "",
+     "source": "",
+     "segments": [
+      [
+       0.0,
+       5.483,
+       "Down on the quay, old Oskar sat alone. Without his whistle, the gulls never came."
+      ]
+     ],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798239668.3261483
+    },
+    {
+     "id": "63b6ec6bd2c8",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-63b6ec6bd2c8.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "ad2f4a940befc9bd",
+     "made_from": "c479846240b42f87",
+     "issues": [
+      "Picture 1, both rows; picture 2, left: whistle in the paw: The whistle, which connects the two characters, cannot be seen in either shot. In the closer look it is a gold ball on a thin tube that reads as a knob or bell rather than a whistle."
+     ],
+     "good": [
+      "The opening from behind with bench, sea and wide evening sky shows Oskar's loneliness at once",
+      "The cut from his back to his front is clear and keeps him in the same place on the bench",
+      "His lowered head and downcast blue eyes with full highlights look gentle and sad",
+      "The golden evening light, glowing windows and soft houses behind him make a rich, warm background",
+      "The yellow coat stands out clearly against teal sea and bench, and the empty red cord is easy to see"
+     ],
+     "by_hand": false,
+     "created": 1798241064.1223726
+    },
+    {
+     "id": "a22a75f9dc33",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-a22a75f9dc33.mp4",
+     "cost": 0.0,
+     "duration": 6.9826757369614505,
+     "note": "Quick renderer",
+     "source": "63b6ec6bd2c8",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "c23448ae86f6afd4",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798265788.158455
+    }
+   ],
+   "chosen": {
+    "voice": "f892196cb9dd",
+    "image": "63b6ec6bd2c8",
+    "clip": "a22a75f9dc33"
+   },
+   "locked": false,
+   "id": "quay1",
+   "narration": "Down on the quay, old Oskar sat alone. Without his whistle, the gulls never came.",
+   "visual": "Oskar sits on the bench and looks at an empty sky and sea. Behind him, Rusty runs onto the quay with the whistle and stops when she sees him.",
+   "motion": "Oskar sinks into himself. Rusty runs in, stops and tilts her head.",
+   "atmosphere": "none",
+   "characters": [
+    "Oskar",
+    "Rusty"
+   ],
+   "place": "Quay",
+   "shot": "wide",
+   "camera": "still",
+   "ambience": "sea",
+   "cast_fixed": false,
+   "chapter": 0,
+   "status": ""
+  },
+  {
+   "takes": [
+    {
+     "id": "a3092108d9bd",
+     "kind": "voice",
+     "engine": "kokoro",
+     "file": "voice-a3092108d9bd.wav",
+     "cost": 0.0,
+     "duration": 5.229365079365079,
+     "note": "",
+     "source": "",
+     "segments": [
+      [
+       0.0,
+       2.197,
+       "Excuse me, sir. Is this yours?"
+      ],
+      [
+       2.477,
+       2.752,
+       "My whistle! I thought the sea had kept it."
+      ]
+     ],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798239672.4337072
+    },
+    {
+     "id": "1a70133150d5",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-1a70133150d5.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "27c0127378c5a0ba",
+     "made_from": "",
+     "issues": [
+      "Picture 3, third row, 1st picture (shot 3); picture 4, bottom left: Rusty now holds the whistle lower, in front of Oskar's boots, while his reaching hand is higher up and mostly hidden behind her ear and cheek. Hand and whistle no longer come close to each other, so the handover is harder to read than before, when his hand was right above the whistle."
+     ],
+     "good": [
+      "Rusty's face in shot 2 is lovely: big shining eyes looking up, lowered ears, raised brows and a small speaking mouth, seen nearly from the front",
+      "The handover is readable in shot 3, with Oskar's hand reaching down to the whistle in Rusty's raised paw",
+      "Oskar's smile in shot 4, with the whistle resting in his open hand beside the empty red cord, is warm and clear",
+      "The whistle has one recognisable shape and color through all shots",
+      "The shots change between both characters, Rusty alone, both, Oskar alone and both again, so the conversation is easy to follow",
+      "The golden evening houses in soft focus set both characters off well"
+     ],
+     "by_hand": false,
+     "created": 1798244335.197806
+    },
+    {
+     "id": "c5dc22f7d607",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-c5dc22f7d607.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "27c0127378c5a0ba",
+     "made_from": "7c2fd8416c44c75d",
+     "issues": [],
+     "good": [
+      "The handover in shot 3 can be read: Oskar's hand comes down on the whistle while Rusty's stretched paw still holds it, both hands touch, and the yellow whistle stands out against the green bench",
+      "Right after that Oskar lifts the whistle up in front of him on Rusty's side, and shot 4 continues from the same pose",
+      "Rusty's shy face in shot 2, with big shining eyes, raised brows and the whistle held out below her muzzle, is lovely and seen nearly from the front",
+      "Oskar's warm smile in shot 4 with the whistle in his open hand beside the empty red cord",
+      "The last shot shows both from the front in one group, Oskar laughing with narrowed eyes and Rusty beaming with her paws together",
+      "The conversation is easy to follow, because the shots go from both to Rusty, to both, to Oskar and to both again"
+     ],
+     "by_hand": false,
+     "created": 1798246405.3116055
+    },
+    {
+     "id": "22641590819f",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-22641590819f.mp4",
+     "cost": 0.0,
+     "duration": 6.7293650793650786,
+     "note": "Quick renderer",
+     "source": "c5dc22f7d607",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "6310f07f36e96aec",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798266029.6243443
+    }
+   ],
+   "chosen": {
+    "voice": "a3092108d9bd",
+    "image": "c5dc22f7d607",
+    "clip": "22641590819f"
+   },
+   "locked": false,
+   "id": "quay2",
+   "narration": "Rusty: Excuse me, sir. Is this yours?\nOskar: My whistle! I thought the sea had kept it.",
+   "visual": "Rusty holds out the whistle. Oskar turns, sees it, and his sad face opens into joy as he takes it.",
+   "motion": "She offers it shyly. He turns, reaches for it and lights up. She claps.",
+   "atmosphere": "none",
+   "characters": [
+    "Rusty",
+    "Oskar"
+   ],
+   "place": "Quay",
+   "shot": "medium shot",
+   "camera": "push_in",
+   "ambience": "sea",
+   "cast_fixed": false,
+   "chapter": 0,
+   "status": ""
+  },
+  {
+   "takes": [
+    {
+     "id": "1f6dffb5c557",
+     "kind": "voice",
+     "engine": "kokoro",
+     "file": "voice-1f6dffb5c557.wav",
+     "cost": 0.0,
+     "duration": 5.3120181405895694,
+     "note": "",
+     "source": "",
+     "segments": [
+      [
+       0.0,
+       5.312,
+       "Some things are never truly lost. They are only waiting for someone to bring them home."
+      ]
+     ],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798239676.038864
+    },
+    {
+     "id": "ad0ac00558e0",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-ad0ac00558e0.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "fe3cbfebe9c532d6",
+     "made_from": "bf207ffe2b139d58",
+     "issues": [
+      "Serious. 0.2 s and 1.3 s: The whistle is almost hidden in his fist, and neither cheeks nor lips show blowing. He seems to be eating a biscuit. This is the key moment of the film.",
+      "Serious. 6.6 s and 7.6 s: They do not smile at each other. He laughs with closed eyes and his head turned away from her, and she looks past him. Both are also rather small for a last picture."
+     ],
+     "good": [
+      "In shot 2 every gull now flies on its own with clear sky around it, none hangs directly above another, as was asked",
+      "Rusty's jump in shot 3 is clear: arms up, laughing face, feet above the paving, and she is visible from head to feet",
+      "The ending is warm: Oskar kneels and laughs with narrowed eyes, Rusty beams, and hand and paw meet",
+      "Gulls circle in the sky above the roofs in all of the last three shots, clear of the lamp",
+      "The view over the evening sea with the two boats and both characters from behind is a beautiful picture",
+      "Rusty's face in the closer look, with big shining eyes and open laughing mouth, is full of joy"
+     ],
+     "by_hand": false,
+     "created": 1798247380.7846124
+    },
+    {
+     "id": "61c6bd8fb0ca",
+     "kind": "image",
+     "engine": "claude-3d",
+     "file": "image-61c6bd8fb0ca.jpg",
+     "cost": 0.0,
+     "duration": 0.0,
+     "note": "",
+     "source": "",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "b6a5f11bc3840ea1",
+     "issues": [
+      "5.5 s: As he kneels down, one thigh still sticks out from under the coat like a stump.",
+      "6.6 s and 7.6 s: His arm is long and stiff, and his open hand lies beside her paw instead of holding it."
+     ],
+     "good": [
+      "The film now ends close to two happy faces instead of two small figures looking past each other"
+     ],
+     "by_hand": false,
+     "created": 1798265315.0717492
+    },
+    {
+     "id": "793741addd8a",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-793741addd8a.mp4",
+     "cost": 0.0,
+     "duration": 7.862018140589569,
+     "note": "Quick renderer",
+     "source": "61c6bd8fb0ca",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "d685992a6c834145",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798266824.9702394
+    }
+   ],
+   "chosen": {
+    "voice": "1f6dffb5c557",
+    "image": "61c6bd8fb0ca",
+    "clip": "793741addd8a"
+   },
+   "locked": false,
+   "id": "quay3",
+   "narration": "Some things are never truly lost. They are only waiting for someone to bring them home.",
+   "visual": "Oskar blows the whistle at the edge of the quay. A flock of gulls sweeps in from the sea and circles above them. Rusty jumps for joy, and the two smile at each other.",
+   "motion": "He blows, the gulls come, she jumps and cheers, they turn to each other.",
+   "atmosphere": "none",
+   "characters": [
+    "Oskar",
+    "Rusty"
+   ],
+   "place": "Quay",
+   "shot": "wide",
+   "camera": "pull_out",
+   "ambience": "sea",
+   "cast_fixed": false,
+   "chapter": 0,
+   "status": ""
+  }
+ ],
+ "status": "ready",
+ "step": "",
+ "detail": "",
+ "progress": 1.0,
+ "error": "",
+ "warnings": [],
+ "limit": 0.0,
+ "spent": 0.0,
+ "film": "film-ff85dd4bb48c.mp4",
+ "film_seconds": 35.09,
+ "outdated": false,
+ "created": 1798237006.194346,
+ "demo": true
+}

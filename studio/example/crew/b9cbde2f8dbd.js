@@ -1,0 +1,15 @@
+function direct(k, s) {
+  const R = s.actors.Rusty, brass = k.mat('#ffc94a', 'rubber'), rim = k.mat('#e09a2c', 'rubber'), dark = k.mat('#5a3a1a', 'plain'), cord = k.mat('#c23a2c', 'cloth'), found = 1.05, blow = s.end(0) + .1, home = [.13, .075, .55]
+  // a little brass whistle: a round body with raised rims, a flat mouthpiece, a dark slot on top, a ring and a red cord
+  const make = () => k.group_(k.cylinder(.03, .03, .028, brass, { rot: [0, 0, 90] }), ...[-1, 1].map(e => k.cylinder(.033, .033, .006, rim, { at: [e * .014, 0, 0], rot: [0, 0, 90] })), k.box([.025, .018, .056], brass, { at: [0, .019, .036], round: .007 }), k.box([.02, .005, .012], dark, { at: [0, .03, .014] }), k.mesh(new k.THREE.TorusGeometry(.012, .0035, 8, 20), rim, { at: [0, .002, -.043], rot: [0, 90, 0] }), k.tube([[0, .002, -.053], [-.03, -.04, -.066], [.01, -.09, -.06], [-.015, -.15, -.066], [.01, -.19, -.06]], .0045, cord))
+  const lying = make(), inHand = make(); s.put(lying, ...home, -50); lying.rotation.z = .5; s.show(lying, 0, found); s.show(inHand, found, s.T + 1)
+  R.place(.05, .3, 28).feel(0, 'curious').do(found - .85, 'pickup', { hand: 'R', at: home, for: 1.5 }).hold(found, inHand, { by: 'R', raise: .95, upright: true, offset: [-.012, .03, .02] }).look(0, home)
+  R.look(found + .5, inHand).feel(found + .6, 'happy').do(found + .9, 'tilt', { for: 1 })
+  R.feel(blow, 'surprised').turn(blow + .8, [-2.4, 1.2, -3]).look(blow + .75, [-1.9, 1.3, -3]).feel(blow + 1.2, 'curious').turn(s.start(1) + 1.85, 20).feel(s.start(1) + 1.85, 'determined').look(s.start(1) + 1.9, 'camera').do(s.start(1) + 2.6, 'nod')
+  s.sound(found - .05, 'coin', { level: .5 }); s.sound(blow, 'whistle', { level: .8, for: .7, at: inHand }); s.sound(s.start(1) + .8, 'wings', { level: .35, at: [0, 1.6, -5] })
+  s.effect(blow, 'sparks', { from: inHand, for: .5, size: .5, amount: .5, color: '#ffe39a' })
+  s.shot(0, { from: [.62, .36, 1.75], to: [.56, .32, 1.55], at: [.1, .34, .35], lens: 44 })
+  s.shot(found + .4, { from: [.8, .7, 1.14], to: [.74, .69, 1.05], at: [.06, .62, .33], lens: 33, focus: 'Rusty' })
+  s.shot(blow + .85, { from: [-.9, .62, 1.75], to: [-.88, .63, 1.68], at: [.12, .86, -1.2], lens: 36, focus: 'Rusty' })
+  s.shot(s.start(1) + 1.85, { on: ['Rusty'], size: 'medium', angle: 12, height: 'eye', move: 'push_in', amount: .4 })
+}

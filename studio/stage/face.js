@@ -87,7 +87,9 @@ function glintFollows(m, dot) {
   const seen = (o, x, y, z, cam) => edge.set(x, y, z).transformDirection(o.matrixWorld).transformDirection(cam.matrixWorldInverse)
   m.userData.glint = cam => {
     const g = m.parent.parent, a = g?.userData.open, lid = a === undefined ? 1 : seen(g, 0, Math.sin(a), Math.cos(a), cam).y, k = dot ? 0 : .85, e = seen(m.parent, 0, 0, 1, cam), x = e.x * k, y = e.y * k
-    const top = y + (dot ? .36 : .27), high = Math.min(top, Math.max(lid - .17, y - .05)); return [x - (dot ? .27 : .24), high, .17 * mix(1, .62, smooth(.08, .3, top - high)), x + .25, y - .29]
+    const top = y + (dot ? .36 : .27), high = Math.min(top, Math.max(lid - .17, y - .05)), seenOn = dot ? 1 : smooth(.02, .3, e.z), on = g.userData.gap === undefined ? 1 : smooth(.12, .5, g.userData.gap)
+    const aside = dot ? .27 : .24 * smooth(-.8, -.35, e.x) // an eye that looks far to that side keeps it above the pupil, away from the outline
+    return [x - aside, high, .17 * mix(1, .62, smooth(.08, .3, top - high)) * seenOn * on - .03 * (1 - seenOn * on), seenOn * on > .5 ? x + .25 * (dot ? 1 : smooth(.8, .35, e.x)) : 9, y - .29] // none sticks out past the nose from an eye that is turned away, and none is left in an eye that closes
   }
   m.onBeforeRender = (r, s, cam) => { const [x, y, size, u, v] = m.userData.glint(cam); GLINT.value.set(x, y, size); GLINT2.value.set(u, v); m.material.uniformsNeedUpdate = true }; return m
 }
@@ -97,7 +99,7 @@ export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   // Open lids are out of sight inside the head. A smile closes the eyes upwards, into two happy arcs.
   const arc = .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(.45, 1, rise)), low = Math.min(arc, rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise)) - .46 * smooth(-.12, -.7, rise)) // first the lower lid rises, then the upper one meets it
   for (const m of u.ball.children) if (m.userData.part === 'cornea') m.visible = top - low > .07 // or its highlight shines through the seam of a closed eye
-  u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1 * (1 - smooth(-.2, .6, rise)), 0, tilt * .3 * u.side, 'ZXY')
+  u.gap = top - low; u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1 * (1 - smooth(-.2, .6, rise)), 0, tilt * .3 * u.side, 'ZXY')
 }
 
 // ---------------------------------------------------------------- mouth

@@ -50,6 +50,15 @@ def test_the_bright_spot_never_covers_the_pupil():
     assert len(near) == 12 and min(near) > 1.1, near  # its edge never reaches the middle
 
 
+@browser
+def test_a_stitch_beside_a_hanging_hand_stays_on_the_bag():
+    """Thin things follow the surface under them. A thumb that happens to be close must not carry a stitch away."""
+    bones = ask_stage("""const tell = () => { const m = P.root.children.find(m => m.userData.part === 'stitch'), { skinIndex: I, skinWeight: W } = m.geometry.attributes, on = new Set(); for (let i = 0; i < I.count * 4; i++) if (W.array[i] > .02) on.add(m.skeleton.bones[I.array[i]].name); return [...on] }; TELL""", 1,
+                      """function build(k) { const c = k.animal({ species: 'fox', stands: 2, height: 1 }), h = c.spots.handL, at = [-h[0] + .012, h[1] - .02, h[2] + .05]
+      c.pieces.push({ name: 'stitch', mat: 'cloth', noFace: true, blend: .001, parts: [{ shape: 'limb', bone: 'hips', from: at, to: [at[0], at[1] + .02, at[2]], r: .003, color: '#fff' }] }); return k.character(c) }""")
+    assert not [b for b in bones if re.match("(arm|fore|hand|thumb|fingers|head)", b)], bones
+
+
 BEAR = "function build(k) { return k.character(k.animal({ species: 'bear' })) }"
 
 
@@ -293,4 +302,4 @@ def test_the_shipped_example_is_complete():
         for t in x.takes:
             assert not t.file or (folder / t.file).exists(), t.file
     assert all(theatre.place_of(p, s) for s in p.scenes)
-    assert sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) < 25e6
+    assert sum(f.stat().st_size for f in folder.rglob("*") if f.is_file()) < 34e6

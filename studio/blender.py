@@ -170,25 +170,6 @@ def card() -> str:
 
 # ---------------------------------------------------------------- how long it takes
 
-def _speeds() -> Path:
-    return tools.folder() / "speed.json"
-
-
-def _learned() -> dict:
-    try:
-        return json.loads(_speeds().read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def _learn(quality: str, size: tuple[int, int], seconds: float) -> None:
-    known = _learned()
-    each = seconds / (size[0] * size[1] / 1e6)
-    known[quality] = round(each if quality not in known else known[quality] * .6 + each * .4, 3)
-    tools.folder().mkdir(parents=True, exist_ok=True)
-    _speeds().write_text(json.dumps(known))
-
-
 def frame_size(size: tuple[int, int], quality: str) -> tuple[int, int]:
     lines = QUALITY[quality]["lines"] or min(size)
     k = min(1.0, lines / min(size))
@@ -197,9 +178,8 @@ def frame_size(size: tuple[int, int], quality: str) -> tuple[int, int]:
 
 def minutes(seconds: float, size: tuple[int, int], quality: str) -> float:
     """How long rendering this much film takes here: measured once a scene has been rendered, a careful guess before."""
-    known, how = _learned(), QUALITY[quality]
+    how, per = QUALITY[quality], tools.speed(quality)
     w, h = frame_size(size, quality)
-    per = known.get(quality)
     if per is None:  # seconds for a million pixels, on a plain processor or on a graphics card
         per = 2.2 * (how["samples"] + 6) / 26 if _card and _card[0] else (5 + 3.5 * how["samples"]) * (1.7 if how["blur"] else 1) * 4 / min(16, os.cpu_count() or 4)
     return seconds * how["fps"] * per * w * h / 1e6 / 60
@@ -245,7 +225,7 @@ def clip(spec: dict, dest: Path, size: tuple[int, int], quality: str, cancelled=
                 pack.unlink(missing_ok=True)
                 pack.with_suffix(".bin").unlink(missing_ok=True)
             if len(times) > 2:
-                _learn(quality, draw, sorted(times)[len(times) // 2])
+                tools.learn(quality, sorted(times)[len(times) // 2] / (draw[0] * draw[1] / 1e6))
     if cancelled():
         return
     if missing := [i for i in range(count) if not done(i)]:

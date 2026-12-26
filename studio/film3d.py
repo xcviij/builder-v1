@@ -297,7 +297,7 @@ def material(d, i, look, size=1.0):
             high, low = (n.add("ShaderNodeCombineXYZ", {0: a, 1: b}).outputs[0] for a, b in ((x, y), (u, v)))
         for where, size, power in ((high, small, 1.0), (low, .07, .45)):
             d2 = n.add("ShaderNodeVectorMath", {0: n.add("ShaderNodeVectorMath", {0: N, 1: (1, 1, 0)}, operation="MULTIPLY").outputs[0], 1: where}, operation="DISTANCE").outputs["Value"]
-            spots = n.math("ADD", spots, n.math("MULTIPLY", n.step(n.math("DIVIDE", d2, size), .82, 1.1, 1.0, 0.0), power))
+            spots = n.math("ADD", spots, n.math("MULTIPLY", n.step(n.math("DIVIDE", d2, n.math("MAXIMUM", size, .001)), .82, 1.1, 1.0, 0.0), power))
         glint = n.math("MULTIPLY", spots, n.add("ShaderNodeLightPath").outputs["Is Camera Ray"])
         more |= {"Emission Color": (1, .98, .95, 1), "Emission Strength": n.math("MULTIPLY", glint, 2.6 if kind == "cornea" or d.get("rough", 1) < .1 else 0.0)}
     b = n.add("ShaderNodeBsdfPrincipled", {"Base Color": color, "Roughness": rough, "Normal": normal, **more})

@@ -11,13 +11,14 @@ import hashlib
 import json
 import shutil
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from . import blender, catalog, claude, config, crew, film, foley, looks, media, puppet, render3d
+from . import blender, catalog, claude, config, crew, film, foley, looks, media, puppet, render3d, tools
 from .engines import EngineError, lines, style_of
 from .render3d import RenderError, SceneError
 from .store import Character, Look, Place, Project, Scene, Take
@@ -679,7 +680,10 @@ def animate(p: Project, s: Scene, dest: Path, seconds: float, cancelled, progres
         if p.renderer == "film":
             blender.clip(spec, dest, p.size, p.quality, cancelled, progress)
         else:
+            began = time.monotonic()
             render3d.clip(spec, dest, p.size, cancelled)
+            if not cancelled():
+                tools.learn("quick", (time.monotonic() - began) / seconds / (p.size[0] * p.size[1] / 1e6))
     except SceneError as e:
         raise EngineError(f"This scene could not be drawn ({e}). Try it again.") from e
     except RenderError as e:

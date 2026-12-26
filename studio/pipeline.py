@@ -12,7 +12,7 @@ import traceback
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
-from . import blender, catalog, composer, drawing, engines, film, motion, theatre, writing
+from . import blender, catalog, composer, drawing, engines, film, motion, theatre, tools, writing
 from .engines import Cancelled, EngineError
 from .render3d import RenderError
 from .store import Character, Holder, Place, Project, Scene, Score, Store, Take, new_id
@@ -123,7 +123,10 @@ def draw_minutes(p: Project, seconds: float) -> float | None:
     """How long drawing 3D clips takes on this computer. None for films made another way."""
     if p.engines["image"] != "claude-3d":
         return None
-    return blender.minutes(seconds, p.size, p.quality) if p.renderer == "film" else catalog.clip_minutes(p.engines, seconds)
+    if p.renderer == "film":
+        return blender.minutes(seconds, p.size, p.quality)
+    known = tools.speed("quick")  # seconds for each second of film and million pixels
+    return seconds * known * p.size[0] * p.size[1] / 1e6 / 60 if known else catalog.clip_minutes(p.engines, seconds)
 
 
 def clip_cost(p: Project, s: Scene, engine: str, fresh: bool = False) -> float:
@@ -251,6 +254,7 @@ class Studio:
                 if theatre.saved(p, picture):
                     theatre.animate(p, s, dest, needed, cancelled, lambda done: self._inside(p, done))
                     take.made_from = theatre.stamp(p, s)
+                    take.note = f"Film renderer, {blender.QUALITY[p.quality]['label'].lower()} quality" if p.renderer == "film" else "Quick renderer"
                 else:
                     drawing.animate(p, s, p.dir / picture.file, dest, needed, seed, spend, cancelled, fresh)
                 if cancelled():
