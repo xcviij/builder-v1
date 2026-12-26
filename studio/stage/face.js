@@ -1,7 +1,7 @@
 // Real faces: eyeballs with iris and cornea, lids with thickness, lips that part over teeth and a tongue.
 // Every expression is a mix of shapes, so the quick renderer and the film renderer move the same face.
 import * as THREE from './three.module.js'
-import { LIDS, mat, sculptGeometry, clamp, mix, smooth, rng, noise } from './kit.js'
+import { GLINT, GLINT2, mat, sculptGeometry, clamp, mix, smooth, rng, noise } from './kit.js'
 
 const { Vector3: V3, Color } = THREE
 export const SHAPES = ['close', 'open', 'wide', 'narrow', 'smileL', 'smileR', 'frown', 'upper', 'lower', 'press', 'bite', 'puff']
@@ -21,7 +21,7 @@ const mesh = (g, m, part) => { const x = new THREE.Mesh(g, m); x.userData.part =
 function eyeball(e, side) {
   const g = new THREE.Group(), iris = new Color(e.iris ?? '#6b4423'), white = new Color(e.white ?? '#f7f2ea'), dot = e.kind === 'dot'
   const R = dot ? 1.5 : clamp((e.irisSize ?? .62) * .98, .3, 1.28), pupil = dot ? 1 : clamp(e.pupil ?? .5, .2, .95), slit = e.slit ? .36 : 1, r = rng(7), rays = [...Array(90)].map(() => r()), glow = e.glow ?? 1
-  if (dot) { g.add(mesh(new THREE.SphereGeometry(1.01, 40, 20, 0, 6.2832, 0, 1.3).rotateX(Math.PI / 2), mat('#000000', 'cornea', { opacity: .99, rough: .03 }), 'cornea')); g.add(mesh(new THREE.SphereGeometry(1, 48, 36), mat('#' + new Color(e.iris ?? '#0d0a0c').lerp(new Color('#0b0708'), .86).getHexString(), 'eye', { rough: .08 }), 'eye')); return g }
+  if (dot) { g.add(glintFollows(mesh(new THREE.SphereGeometry(1.01, 40, 20, 0, 6.2832, 0, 1.3).rotateX(Math.PI / 2), mat('#000000', 'cornea', { opacity: .99, rough: .03 }), 'cornea'), true)); g.add(mesh(new THREE.SphereGeometry(1, 48, 36), mat('#' + new Color(e.iris ?? '#0d0a0c').lerp(new Color('#0b0708'), .86).getHexString(), 'eye', { rough: .08 }), 'eye')); return g }
   const at = (a, t, k = 1) => [Math.sin(a) * Math.cos(t) * k, Math.sin(a) * Math.sin(t) * k, Math.cos(a) * k], pink = new Color('#e9b3a4')
   g.add(mesh(grid(72, 30, (u, v) => at(mix(R * .985, Math.PI, v ** 1.4), u * 6.2832), (u, v, c) => { const a = mix(R * .985, Math.PI, v ** 1.4); c.copy(white).multiplyScalar(mix(1, .86, smooth(.2, 1, Math.sin(a) * Math.sin(u * 6.2832)))).lerp(iris, .6 * smooth(R + .09, R, a)).lerp(pink, .4 * smooth(1.05, 1.55, a)) }, true), mat('#ffffff', 'eye', { vertexColors: true, rough: .16 }), 'eye'))
   // The iris is a shallow bowl behind the cornea, darker at its rim and brighter where light gathers at the bottom.
@@ -81,12 +81,22 @@ export function buildEyes(e, put) {
 }
 /** Points a pair of eyes and sets their lids. lift and rise are how far the lids stand open, from 1 (wide) to -1. */
 /** The bright spot in an eye stays below the upper lid, so that eyes never go dead when they are half closed. */
-const edge = new V3(), glintFollows = m => { m.userData.lid = cam => { const g = m.parent.parent, a = g?.userData.open; if (a === undefined) return 1; return edge.set(0, Math.sin(a), Math.cos(a)).transformDirection(g.matrixWorld).transformDirection(cam.matrixWorldInverse).y }; m.onBeforeRender = (r, s, cam) => { LIDS.value = m.userData.lid(cam); m.material.uniformsNeedUpdate = true }; return m }
+const edge = new V3()
+/** Where the bright spots of an eye are, as the camera sees them. They keep to the edge of the pupil wherever the eye looks: right on the pupil they would turn it white. The upper lid never hides the big one. */
+function glintFollows(m, dot) {
+  const seen = (o, x, y, z, cam) => edge.set(x, y, z).transformDirection(o.matrixWorld).transformDirection(cam.matrixWorldInverse)
+  m.userData.glint = cam => {
+    const g = m.parent.parent, a = g?.userData.open, lid = a === undefined ? 1 : seen(g, 0, Math.sin(a), Math.cos(a), cam).y, k = dot ? 0 : .85, e = seen(m.parent, 0, 0, 1, cam), x = e.x * k, y = e.y * k
+    const top = y + (dot ? .36 : .27), high = Math.min(top, Math.max(lid - .17, y - .05)); return [x - (dot ? .27 : .24), high, .17 * mix(1, .62, smooth(.08, .3, top - high)), x + .25, y - .29]
+  }
+  m.onBeforeRender = (r, s, cam) => { const [x, y, size, u, v] = m.userData.glint(cam); GLINT.value.set(x, y, size); GLINT2.value.set(u, v); m.material.uniformsNeedUpdate = true }; return m
+}
 export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   const u = g.userData, a = clamp(yaw - u.turn, -u.limit, u.limit), b = clamp(pitch, -u.limit * .8, u.limit * .8)
   u.ball.rotation.set(b, a, 0, 'YXZ')
   // Open lids are out of sight inside the head. A smile closes the eyes upwards, into two happy arcs.
   const arc = .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(.45, 1, rise)), low = Math.min(arc, rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise)) - .46 * smooth(-.12, -.7, rise)) // first the lower lid rises, then the upper one meets it
+  for (const m of u.ball.children) if (m.userData.part === 'cornea') m.visible = top - low > .07 // or its highlight shines through the seam of a closed eye
   u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1 * (1 - smooth(-.2, .6, rise)), 0, tilt * .3 * u.side, 'ZXY')
 }
 

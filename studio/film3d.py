@@ -107,11 +107,13 @@ class Nodes:
 def material(d, i, look, size=1.0):
     kind, clay = d["kind"], look.get("clay")
     m = bpy.data.materials.new(f"{kind} {i}")
+    # Distance haze is a glow, so without this every triangle of the set counts as a lamp: twice as slow, and more noise.
+    m.cycles.emission_sampling = "AUTO" if d.get("glow", 0) >= .5 else "NONE"
     m.node_tree.nodes.clear()
     n = Nodes(m.node_tree)
     out = n.add("ShaderNodeOutputMaterial")
     P = n.add("ShaderNodeAttribute", attribute_name="rest").outputs["Vector"]
-    color = n.add("ShaderNodeAttribute", attribute_name="tint").outputs["Color"]
+    color = tint = n.add("ShaderNodeAttribute", attribute_name="tint").outputs["Color"]
     if d.get("opacity", 1) < .5 and kind not in ("glass", "cornea"):  # smoke, steam and mist
         face = n.add("ShaderNodeLayerWeight", {"Blend": .5}).outputs["Facing"]
         a = n.math("MULTIPLY", n.math("POWER", n.math("SUBTRACT", 1.0, face), 2.0), d["opacity"] * 1.5, clamp=True)
@@ -271,7 +273,7 @@ def material(d, i, look, size=1.0):
         normal = n.bump(n.noise(P, 60, 4), .003 * k, .6)
         rough, more = .4, {"Subsurface Weight": .3, "Subsurface Scale": .02, "Coat Weight": .2}
     elif kind == "glass":
-        color = n.mix(.62, color, (1, 1, 1))  # light crosses it twice, and takes the color each time
+        color = n.mix(.7, color, (1, 1, 1))  # light crosses it twice, and takes the color each time
         rough, more = .02, {"Transmission Weight": 1.0, "IOR": 1.22, "Alpha": 1.0}
     elif kind == "lip":
         normal = n.bump(n.noise(P, 300, 2, stretch=(1, .3, .15)), .0005)
@@ -289,11 +291,13 @@ def material(d, i, look, size=1.0):
     if kind in ("cornea", "eye"):  # two soft highlights, always up and to one side as the camera sees it
         N = n.add("ShaderNodeVectorTransform", {0: n.add("ShaderNodeNewGeometry").outputs["Normal"]}, vector_type="NORMAL", convert_from="WORLD", convert_to="CAMERA").outputs[0]
         spots = 0.0
-        lid = n.add("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name="lid").outputs["Fac"] if kind == "cornea" else 1.0
-        high = n.add("ShaderNodeCombineXYZ", {0: -.27, 1: n.math("MINIMUM", n.math("MAXIMUM", n.math("SUBTRACT", lid, .17), -.05), .36)}).outputs[0]  # it stays below the lid
-        for where, size, power in ((high, .175, 1.0), ((.27, -.3, 0), .07, .45)):
+        high, small, low = (-.27, .36, 0), .175, (.27, -.3, 0)
+        if kind == "cornea":  # the preview works out where they go: beside the pupil, below the lid
+            x, y, small, u, v = (n.add("ShaderNodeAttribute", attribute_type="OBJECT", attribute_name=f"glint{j}").outputs["Fac"] for j in range(5))
+            high, low = (n.add("ShaderNodeCombineXYZ", {0: a, 1: b}).outputs[0] for a, b in ((x, y), (u, v)))
+        for where, size, power in ((high, small, 1.0), (low, .07, .45)):
             d2 = n.add("ShaderNodeVectorMath", {0: n.add("ShaderNodeVectorMath", {0: N, 1: (1, 1, 0)}, operation="MULTIPLY").outputs[0], 1: where}, operation="DISTANCE").outputs["Value"]
-            spots = n.math("ADD", spots, n.math("MULTIPLY", n.step(d2, size * .82, size * 1.1, 1.0, 0.0), power))
+            spots = n.math("ADD", spots, n.math("MULTIPLY", n.step(n.math("DIVIDE", d2, size), .82, 1.1, 1.0, 0.0), power))
         glint = n.math("MULTIPLY", spots, n.add("ShaderNodeLightPath").outputs["Is Camera Ray"])
         more |= {"Emission Color": (1, .98, .95, 1), "Emission Strength": n.math("MULTIPLY", glint, 2.6 if kind == "cornea" or d.get("rough", 1) < .1 else 0.0)}
     b = n.add("ShaderNodeBsdfPrincipled", {"Base Color": color, "Roughness": rough, "Normal": normal, **more})
@@ -309,6 +313,14 @@ def material(d, i, look, size=1.0):
         b.inputs["Emission Strength"].default_value = d["glow"]
     elif .5 <= d.get("opacity", 1) < 1 and kind not in ("glass", "cornea"):
         n.set(b.inputs["Alpha"], d["opacity"])
+    elif not d.get("glow") and kind not in ("glass", "cornea", "eye", "iris", "wet"):  # light that bounces only needs the plain color, not every grain and stitch
+        path = n.add("ShaderNodeLightPath").outputs
+        seen = n.math("MAXIMUM", path["Is Camera Ray"], path["Is Transmission Ray"])
+        shader = n.add("ShaderNodeMixShader", {0: seen, 1: n.add("ShaderNodeBsdfDiffuse", {"Color": tint}).outputs[0], 2: shader}).outputs[0]
+    if kind == "glass":  # light goes through it, or everything in and behind a bottle would lie in black shadow
+        path = n.add("ShaderNodeLightPath").outputs
+        soft = n.math("MAXIMUM", path["Is Shadow Ray"], path["Is Diffuse Ray"])
+        shader = n.add("ShaderNodeMixShader", {0: soft, 1: shader, 2: n.add("ShaderNodeBsdfTransparent", {"Color": color}).outputs[0]}).outputs[0]
     n.set(out.inputs[0], haze(n, shader))
     return m
 
@@ -334,6 +346,7 @@ def quat(q):
 
 def water(i, d):
     m = bpy.data.materials.new(f"water {i}")
+    m.cycles.emission_sampling = "NONE"
     m.node_tree.nodes.clear()
     n = Nodes(m.node_tree)
     P = n.add("ShaderNodeNewGeometry").outputs["Position"]
@@ -428,6 +441,7 @@ class Build:
         self.scene.render.fps = round(self.d["fps"])
         self.water = []
         self.mats = {}
+        self.lively = bpy.data.collections.new("people and moving things")
         global FOG
         s = self.d["sky"]
         FOG = (s["fog"], [a * .8 + b * .35 for a, b in zip(s["horizon"], s["top"])]) if s["fog"] and not self.d["inside"] else None
@@ -522,6 +536,8 @@ class Build:
         me = triangles(name, pos, idx, attrs, self.mat(e["mat"], e["water"]))
         o = self.link(name, me)
         o.visible_shadow = d["kind"] != "cornea"
+        if d.get("actor") or e.get("rig") is not None or not e.get("still"):
+            self.lively.objects.link(o)
         if e.get("rig") is not None:
             rig = self.rigs[e["rig"]]
             si, sw = g(e["si"], 4), g(e["sw"], 4)
@@ -547,10 +563,10 @@ class Build:
                 sk.data.foreach_set("co", (pos + up(g(ref, 3))).astype(np.float32).ravel())
                 sk.slider_min, sk.slider_max = -2, 3
                 curve(me.shape_keys, f'key_blocks["{key}"].value', None, self.frames, W[:, j])
-        if e.get("lid"):
-            lid = g(e["lid"])
-            o["lid"] = float(lid[0])
-            curve(o, '["lid"]', None, self.frames, lid)
+        if e.get("glint"):
+            for j, spot in enumerate(g(e["glint"], 5).T):
+                o[f"glint{j}"] = float(spot[0])
+                curve(o, f'["glint{j}"]', None, self.frames, spot)
         if isinstance(e["vis"], list):
             v = 1 - g(e["vis"]).astype(np.float32)
             curve(o, "hide_render", None, self.frames, v, still=True)
@@ -604,11 +620,20 @@ class Build:
             if power.max() <= 0:
                 continue
             L = bpy.data.lights.new(f"lamp {i + 1}", "POINT")
-            L.color, L.shadow_soft_size = [c * .82 + .16 for c in l["color"]], .12
+            pale = .3 if self.d["inside"] else .16  # walls take the color of the lamps on, so indoors they start out paler
+            L.color, L.shadow_soft_size = [c * (1 - pale) + max(l["color"]) * pale for c in l["color"]], .12
             o = self.link(L.name, L)
             for j in range(3):
                 curve(o, "location", j, self.frames, pos[:, j])
-            curve(L, "energy", None, self.frames, power * 4 * math.pi * 1.9)  # their light also has to bounce here
+            curve(L, "energy", None, self.frames, power * 4 * math.pi * (.7 if self.d["inside"] else 1.9))  # their light also has to bounce here
+        if room := self.d["inside"]:  # walls keep the sky out: this is the soft light that comes in through doors and windows
+            s = self.d["sky"]
+            L = bpy.data.lights.new("room light", "AREA")
+            L.shape, L.size, L.size_y = "RECTANGLE", room["w"] * .6, room["d"] * .6
+            L.color = [.8 * s["fill"] * (a + b) / 2 + .15 * c for a, b, c in zip(s["top"], s["horizon"], (1, .81, .6))]
+            L.energy = L.size * L.size_y * 30
+            o = self.link(L.name, L)
+            o.location, o.visible_camera, o.visible_glossy = (0, 0, room["h"] * .9), False, False
 
     def camera(self):
         cams = np.array([c[:16] for c in self.d["cams"]])
@@ -629,7 +654,7 @@ class Build:
             cam.dof.use_dof = True
             self.held(curve(cam, "dof.focus_distance", None, self.frames, rest[:, 1]), cut)
             # How large the lens opening is, compared with what is in the picture: shallow for faces, deep for landscapes.
-            opening = rest[:, 3] * np.where(rest[:, 4] > 0, .006, .021) * blur
+            opening = rest[:, 3] * np.where(rest[:, 4] > 0, .006, .012) * blur
             self.held(curve(cam, "dof.aperture_fstop", None, self.frames, lens / 1000 / np.maximum(opening, 1e-4)), cut)
         self.scene.camera = o
         self.cam = o
@@ -647,14 +672,16 @@ class Build:
         behind = np.clip((look_dir @ sun + .1) / .9, 0, 1)  # with the sun behind them, faces need more light from the front
         behind = (behind * behind * (3 - 2 * behind))
         for name, color, energy, where, size in (
-                ("rim light", s["rim"], s["power"] * 14 * (.5 if inside else 1), focus + flat * H[:, None] * 1.1 - right * H[:, None] * .55 + np.c_[0 * H, 0 * H, H * 1.15], .5),
+                ("rim light", s["rim"], s["power"] * 14 * (.3 if inside else 1), focus + flat * H[:, None] * 1.1 - right * H[:, None] * .55 + np.c_[0 * H, 0 * H, H * 1.15], .5),
                 ("face light", [.5 + .5 * c for c in s["horizon"]], (s["power"] * 1.1 + 2.2) * (1 + 2.6 * behind), M[:, :3, 3] + right * H[:, None] * .8 + np.c_[0 * H, 0 * H, H * .8], .9)):
-            if inside:
+            if inside and name != "rim light":
                 where = np.clip(where, [-inside["w"] / 2 + .3, -inside["d"] / 2 - 9, .3], [inside["w"] / 2 - .3, inside["d"] / 2 - .3, inside["h"] - .25])
             L = bpy.data.lights.new(name, "AREA")
             L.color, L.shape, L.use_shadow = color, "DISK", True
             a = self.link(name, L)
             a.visible_camera, a.visible_glossy = False, False  # the glints in the eyes are part of the eyes
+            if name == "rim light":  # it edges people and what they hold; on the ground behind them it would bleach everything
+                a.light_linking.receiver_collection = a.light_linking.blocker_collection = self.lively  # and no wall stands in its way
             for j in range(3):
                 self.held(curve(a, "location", j, self.frames, where[:, j]), cut)
             aim = focus - where
@@ -679,6 +706,7 @@ class Build:
             o = self.link(me.name, me)
             o.visible_shadow = False
             m = bpy.data.materials.new(me.name)
+            m.cycles.emission_sampling = "NONE"
             m.node_tree.nodes.clear()
             n = Nodes(m.node_tree)
             uv = n.add("ShaderNodeAttribute", attribute_name="corner").outputs["Vector"]
@@ -778,8 +806,8 @@ def grade(b):
     """Glow around bright things, a soft vignette and the contrast of each look."""
     s, look = b.scene, b.look
     v = s.view_settings
-    try:  # this curve keeps a yellow coat yellow in bright sun, where AgX turns it pink
-        v.view_transform, v.look = ("AgX", "AgX - High Contrast") if look.get("mono") else ("Khronos PBR Neutral", "None")
+    try:  # the neutral curve keeps a yellow coat yellow in bright sun, where AgX turns it pink. Lamplight near walls needs AgX, or it burns out to orange
+        v.view_transform, v.look = ("AgX", "AgX - High Contrast") if look.get("mono") else ("AgX", "AgX - Punchy") if b.d["inside"] else ("Khronos PBR Neutral", "None")
     except TypeError:
         v.view_transform, v.look = "AgX", "AgX - Medium High Contrast"
     v.exposure = math.log2(max(.1, b.d["sky"]["exposure"])) - (.1 if v.view_transform == "AgX" else .8)
@@ -793,7 +821,7 @@ def grade(b):
     if look.get("paint"):
         k = n.add("CompositorNodeKuwahara", {"Image": c, "Size": 3.0 * s.render.resolution_y / 720})
         c = k.outputs[0]
-    h = n.add("CompositorNodeHueSat", {"Image": c, "Saturation": look.get("sat", 1)})
+    h = n.add("CompositorNodeHueSat", {"Image": c, "Saturation": look.get("sat", 1) * (1.08 if b.d["inside"] else 1)})
     c = h.outputs[0]
     n.set(n.add("NodeGroupOutput").inputs[0], c)
     s.compositor_effects.new("grade").node_group = t
@@ -807,7 +835,7 @@ def match(b, folder):
     y, r = s.cycles, s.render
     kept = r.resolution_percentage, y.samples, y.adaptive_min_samples, y.use_denoising, r.filepath, r.use_motion_blur
     r.resolution_percentage, y.samples, y.adaptive_min_samples, y.use_denoising, r.use_motion_blur = 12, 12, 0, False, False
-    path = str(folder) + "-light.jpg"
+    path, dim = str(folder) + "-light.jpg", .76 if b.d["inside"] else 1  # real lamplight has deep shadows: as bright as the preview it would burn out
     r.filepath = path
     for turn in range(3):
         logs = []
@@ -820,7 +848,7 @@ def match(b, folder):
             i.pixels.foreach_get(v)
             bpy.data.images.remove(i)
             got = float((v.reshape(-1, 4)[:, :3] @ (.2126, .7152, .0722)).mean())
-            logs.append(math.log2(max(.02, want) / max(.02, got)))
+            logs.append(math.log2(max(.02, want * dim) / max(.02, got)))
         off = sum(logs) / len(logs)
         s.view_settings.exposure += max(-1.5, min(1.5, off * 1.5))  # the film curve softens every change
         if turn and abs(off) < .06:

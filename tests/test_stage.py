@@ -41,6 +41,35 @@ def test_hands_never_go_through_a_big_head(act):
 
 
 @browser
+def test_the_bright_spot_never_covers_the_pupil():
+    """A highlight that stays put while the eye moves ends up in the middle of the pupil, and the eye looks blind."""
+    looks = "[[0,1.2,4],[-1.6,2.6,3],[-1.2,1.8,3],[1.6,2.4,3],[-1.6,.4,3],[1.6,.2,3]]"
+    near = ask_stage("""P.feel(0, 'joy'); const at = %s; at.forEach((q, i) => P.look(.1 + i * .6, q)); const tell = () => { const cam = new k.THREE.PerspectiveCamera(); cam.position.set(0, 1.2, 4); cam.lookAt(0, 1.1, 0); cam.updateMatrixWorld(true); cam.matrixWorldInverse.copy(cam.matrixWorld).invert()
+      return at.flatMap((_, i) => { P.apply(.65 + i * .6); P.root.updateMatrixWorld(true); const out = []; for (const e of P.eyes) e.traverse(m => { if (!m.userData.glint) return; const [x, y, size] = m.userData.glint(cam), g = new V(0, 0, 1).transformDirection(m.parent.matrixWorld).transformDirection(cam.matrixWorldInverse); out.push(Math.hypot(x - g.x, y - g.y) / size) }); return out }) }; TELL""" % looks,
+                     3.9, "function build(k) { return k.character(k.person({ age: 'child' })) }")
+    assert len(near) == 12 and min(near) > 1.1, near  # its edge never reaches the middle
+
+
+BEAR = "function build(k) { return k.character(k.animal({ species: 'bear' })) }"
+
+
+@browser
+@pytest.mark.parametrize("who", [BEAR, "function build(k) { return k.character(k.person({ age: 'adult' })) }"])
+def test_a_long_reach_keeps_the_arm_whole_and_the_toes_on_the_ground(who):
+    """The arm gets longer to reach something far away: its skin has to come along, or the hand floats in front of it."""
+    program = """P.do(0, 'reach', { hand: 'L', at: %s, for: 3 }); const tell = () => { const v = new V(), hand = new V(), out = []; let toes = 9
+      for (const t of [0, 1.6]) { P.apply(t); P.root.updateMatrixWorld(true); P.bones.handL.getWorldPosition(hand); let near = 9
+        for (const m of P.root.children) { if (!m.isSkinnedMesh) continue; const { skinIndex: I, skinWeight: W, position } = m.geometry.attributes, names = m.skeleton.bones.map(b => b.name)
+          for (let i = 0; i < position.count; i++) { let arm = 0; for (let j = 0; j < 4; j++) if (/^fore/.test(names[I.array[i * 4 + j]])) arm += W.array[i * 4 + j]
+            const foot = /^foot/.test(names[I.array[i * 4]]); if (arm > .9 || foot) m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld); if (arm > .9) near = Math.min(near, v.distanceTo(hand)); if (foot && t) toes = Math.min(toes, v.y) } }
+        out.push(near, P.bones.handL.getWorldPosition(new V()).distanceTo(P.bones.armL.getWorldPosition(new V()))) }
+      return [...out, toes] }; TELL"""
+    calm, short, pulled, long, _ = ask_stage(program % "[2.4, .7, .5]", 1.6, who)
+    assert long > short * 1.3 and pulled < calm + .03  # much longer, and still attached
+    assert abs(ask_stage(program % "[.4, 3, .5]", 1.6, who)[4]) < .012  # high up: on the toes, not in the air
+
+
+@browser
 def test_a_reach_gets_to_the_shelf_and_a_thing_that_is_let_go_falls():
     gap = ask_stage("P.do(0, 'reach', { hand: 'R', at: [-.3, 1.36, .28], for: 3 }); const tell = () => [P.tips.R.distanceTo(new V(-.3, 1.36, .28)), P.root.position.y]; TELL", 1.2)
     assert gap[0] < .09 and gap[1] == 0

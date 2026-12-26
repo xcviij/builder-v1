@@ -109,7 +109,8 @@ Drawing happens on your computer. The first time, the app downloads a browser fo
 
 - **Quick**: about 12 minutes per minute of film without a graphics card.
 - **Film**: [Blender](https://www.blender.org) Cycles, for real light, shadows and fur. The app downloads it once (about 400 MB). It uses your
-  graphics card if Blender supports it. Without one it takes hours per minute of film, so try one scene in *Draft* first. The app shows its
+  graphics card if Blender supports it. Without one it is slow: on 4 processor cores, a minute of film took about 3 hours in *Draft*, and
+  *Good* would need more than a day. Render one scene first. It also wants about 8 GB of free memory for a detailed set. The app shows its
   estimate before you start, and stopping never loses finished pictures. You can also save any scene as a `.blend` file.
 
 **Cut-out** is the quick, cheap version: jointed paper puppets on painted layers, always with a flat cartoon look.

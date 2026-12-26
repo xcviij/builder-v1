@@ -7,7 +7,7 @@ import { ANIMAL_CHOICES, animal } from './animals.js'
 
 const { Vector3: V3, Color } = THREE
 export const time = { value: 0 }
-export const LIDS = { value: 1 } // where the upper lid stands, so that the bright spot in an eye stays in sight
+export const GLINT = { value: new THREE.Vector3(-.27, .36, .17) }, GLINT2 = { value: new THREE.Vector2(.27, -.3) } // where the bright spots in an eye are, and how big
 const rimColor = { value: new Color('#9fc4ff') }, rimPower = { value: .35 }, keyLight = { value: new Color('#000') }
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
 export const mix = (a, b, t) => a + (b - a) * t
@@ -76,7 +76,7 @@ export function mat(color = '#cccccc', kind = 'plain', o = {}) {
   const u = {
     uT: time, uKey: keyLight, uRimC: rimColor, uRimP: rimPower, uSize: { value: size / (o.scale ?? 1) }, uVary: { value: vary * amount * (o.vary ?? 1) },
     uBump: { value: (look.clay ? .5 : bump * amount) * (o.bump ?? 1) }, uStretch: { value: new V3(...(o.along === 'x' ? [stretch[1], stretch[0], stretch[2]] : o.along === 'z' ? [stretch[0], stretch[2], stretch[1]] : stretch)) }, uRim: { value: (o.rim ?? rim) * (toon ? .5 : 1) },
-    uLids: LIDS, uWind: { value: o.wind ?? 0 }, uShell: { value: o.shell ?? 0 }, uFluff: { value: o.fluff ?? 0 }, uStrand: { value: o.strand ?? 330 }, uPM: { value: paints.map(x => x.m) }, uPC: { value: paints.map(x => x.c) },
+    uGlint: GLINT, uGlint2: GLINT2, uWind: { value: o.wind ?? 0 }, uShell: { value: o.shell ?? 0 }, uFluff: { value: o.fluff ?? 0 }, uStrand: { value: o.strand ?? 330 }, uPM: { value: paints.map(x => x.m) }, uPC: { value: paints.map(x => x.c) },
   }
   m.userData.kind = kind; if (kind === 'wood' && !o.along) m.userData.turned = axis => (m.userData[axis] ??= mat(color, was, { ...o, along: axis })) // the grain runs along a plank
   m.userData.desc = { kind, opacity: alpha, double: !!o.double, vertexColors: !!o.vertexColors, rough: kind === was ? o.rough ?? rough : rough, metal, flat: kind === 'facet', vary: o.vary ?? 1, bump: o.bump ?? 1, scale: o.scale ?? 1, wind: o.wind ?? 0, along: o.along ?? 'y', stem: !!o.stem, shell: o.shell ?? 0, fluff: o.fluff ?? 0, actor: !!o.actor, part: o.part ?? '', paints: (o.paints ?? []).slice(0, 16).map(x => ({ t: x.t, c: x.c.toArray() })) }
@@ -92,7 +92,7 @@ wp=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
 float sw=sin(uT*1.6+wp.x*.7+wp.z*.5)+.5*sin(uT*3.7+wp.x*2.1+wp.y*1.7);
 transformed.xz+=uWind*sw*vec2(1.,.6)*${o.stem ? 'max(0.,position.y)*max(0.,position.y)' : '1.'};` : ''}`)
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
-varying vec3 vObj,vPlain;uniform vec3 uRimC,uStretch,uKey;uniform float uLids,uRimP,uSize,uVary,uBump,uRim,uShell,uStrand;${o.shell || o.fluff ? 'varying float vFl;' : ''}${calm ? 'varying float vCalm;' : ''}
+varying vec3 vObj,vPlain;uniform vec3 uRimC,uStretch,uKey;uniform vec3 uGlint;uniform vec2 uGlint2;uniform float uRimP,uSize,uVary,uBump,uRim,uShell,uStrand;${o.shell || o.fluff ? 'varying float vFl;' : ''}${calm ? 'varying float vCalm;' : ''}
 ${paints.length ? `uniform mat4 uPM[${paints.length}];uniform vec4 uPC[${paints.length}];` : ''}${NOISE}
 ${kind === 'knit' ? 'vec3 oN;float gr(vec3 q){vec3 a=abs(oN);vec2 p=a.y>a.x&&a.y>a.z?q.xz:a.x>a.z?q.zy:q.xy;float c=fract(p.x)-.5,r=fract(p.y*1.25+abs(c)*1.3)-.5;return .25+.75*(1.-4.*r*r)*smoothstep(.5,.34,abs(c))*smoothstep(0.,.09,abs(c));}' : kind === 'scale' ? 'float gr(vec3 q){vec3 a=fract(q)-.5,b=fract(q+.5)-.5;return .25+1.1*sqrt(min(dot(a,a),dot(b,b)))*-1.+.45;}' : 'float gr(vec3 q){return n3(q)*.65+n3(q*2.7)*.35;}'}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -108,7 +108,7 @@ vec3 r1=cross(dy,normal),r2=cross(normal,dx);float det=dot(dx,r1);normal=normali
       .replace(/#include <lights_(physical|lambert)_pars_fragment>/, (all, model) => was === 'skin' && o.actor ? THREE.ShaderChunk[`lights_${model}_pars_fragment`].replace(/reflectedLight\.directDiffuse \+= irradiance \*/, `reflectedLight.directDiffuse += saturate((dot(geometryNormal,directLight.direction)+${kind === 'skin' ? 'vec3(.5,.3,.24))/vec3(1.5,1.3,1.24)' : 'vec3(.46,.4,.37))/vec3(1.46,1.4,1.37)'}) * directLight.color *`) : all) // skin, and what a toy has for skin: light wanders round the edge of a shadow, the red part furthest
       .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>' + (kind === 'strand' ? '\nreflectedLight.indirectSpecular*=.22;reflectedLight.directSpecular*=.5;' : o.inside ? '\nreflectedLight.indirectSpecular*=.1;reflectedLight.indirectDiffuse*=.6;reflectedLight.directSpecular*=.1;reflectedLight.directDiffuse*=.22;' : '')) // thousands of tiny mirrors would turn dark hair grey, and neither sun nor sky shines through a head into the mouth
       .replace('#include <opaque_fragment>', `float fr=pow(1.-saturate(dot(normalize(vViewPosition),${kind === 'facet' ? 'normal' : 'normalize(vPlain)'}*(gl_FrontFacing?1.:-1.))),3.);
-${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6${kind === 'strand' ? '*min(1.,.12+2.4*dot(diffuseColor.rgb,vec3(.3,.59,.11)))' : ''}+diffuseColor.rgb*.8)*fr*uRim*uRimP${calm ? '*(1.-vCalm)' : ''};${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-vec2(-.27,clamp(uLids-.17,-.05,.36));outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-.17)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-vec2(.27,-.3))-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
+${kind === 'cornea' ? 'outgoingLight*=.45;' : ''}outgoingLight+=(uRimC*.6${kind === 'strand' ? '*min(1.,.12+2.4*dot(diffuseColor.rgb,vec3(.3,.59,.11)))' : ''}+diffuseColor.rgb*.8)*fr*uRim*uRimP${calm ? '*(1.-vCalm)' : ''};${kind === 'cornea' ? 'vec3 rf=reflect(-normalize(vViewPosition),normal);vec2 wn=normal.xy-uGlint.xy;outgoingLight+=vec3(1.5)*smoothstep(.02,-.02,length(wn*vec2(1.,.86))-uGlint.z)+vec3(.6)*smoothstep(.02,-.02,length(normal.xy-uGlint2)-.07);' : ''}${o.actor ? 'outgoingLight+=diffuseColor.rgb*uKey*(.3+.7*saturate(dot(normalize(vViewPosition),normal)));' : ''}
 ${puff ? 'float face=abs(dot(normalize(vViewPosition),normalize(vPlain)));diffuseColor.a*=face*face*1.5;' : ''}
 #include <opaque_fragment>`)
   }

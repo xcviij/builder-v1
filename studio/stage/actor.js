@@ -56,6 +56,16 @@ function follow(geo, covers, arms) {
     if (n) for (const a of ['skinIndex', 'skinWeight']) geo.attributes[a].array.set(n[3].attributes[a].array.subarray(n[4] * 4, n[4] * 4 + 4), i * 4)
   }
 }
+/** Spreads the pull of a long reach along the whole arm. armL2 sits at the elbow and foreL2 at the wrist: they turn with the arm but move out when it gets longer, so no gap opens. */
+function elastic(geo, J, index) {
+  const P = geo.attributes.position, I = geo.attributes.skinIndex, W = geo.attributes.skinWeight, spans = {}, p = new V3()
+  for (const s of ['L', 'R']) for (const [b, to] of [['arm', 'fore'], ['fore', 'hand']]) { const a = new V3(...J[b + s]), d = new V3(...J[to + s]).sub(a); spans[index[b + s]] = [a, d.divideScalar(d.lengthSq()), index[b + s + '2']] }
+  for (let i = 0; i < P.count; i++) {
+    let list = null
+    for (let j = 0; j < 4; j++) { const span = spans[I.array[i * 4 + j]], w = W.array[i * 4 + j]; if (!span || !w) continue; const u = clamp(p.fromBufferAttribute(P, i).sub(span[0]).dot(span[1])); if (u > 0) { list ??= [0, 1, 2, 3].map(q => [I.array[i * 4 + q], W.array[i * 4 + q]]); list[j][1] = w * (1 - u); list.push([span[2], w * u]) } }
+    if (!list) continue; list.sort((a, b) => b[1] - a[1]); const all = list[0][1] + list[1][1] + list[2][1] + list[3][1]; for (let j = 0; j < 4; j++) { I.array[i * 4 + j] = list[j][0]; W.array[i * 4 + j] = list[j][1] / all }
+  }
+}
 export class Actor {
   constructor(name, def, seed = 1) {
     this.name = name; this.def = def; this.seed = seed; this.root = new THREE.Group(); this.kind = def.kind
@@ -63,6 +73,8 @@ export class Actor {
     Object.keys(J).forEach(add)
     this.bones = {}; this.parent = {}
     names.forEach(n => { const b = this.bones[n] = new THREE.Bone(), p = this.parent[n] = def.extra[n]?.parent ?? PARENT[n]; b.name = n; b.position.set(...J[n]); if (p) { b.position.sub(new V3(...J[p])); this.bones[p].add(b) } else this.root.add(b); b.userData.rest = b.position.clone() })
+    const reach = def.kind !== 'quadruped' && ['armL', 'foreL', 'handL', 'armR', 'foreR', 'handR'].every(n => J[n])
+    if (reach) for (const s of ['L', 'R']) for (const [b, to] of [['arm', 'fore'], ['fore', 'hand']]) { const n = b + s + '2', x = this.bones[n] = new THREE.Bone(); x.name = n; x.position.copy(this.bones[to + s].position); x.userData.rest = x.position.clone(); this.bones[b + s].add(x); names.push(n) }
     this.root.updateMatrixWorld(true)
     const list = names.map(n => this.bones[n]), index = Object.fromEntries(names.map((n, i) => [n, i])), skeleton = new THREE.Skeleton(list)
     this.box = new THREE.Box3(); this.headParts = []; this.faces = []; const covers = []
@@ -97,6 +109,7 @@ export class Actor {
       if (coat) for (let i = 1; i <= 5; i++) { const f = new THREE.SkinnedMesh(coat, mat('#ffffff', p.mat, { ...p, actor: 1, vertexColors: true, paints, shell: i / 5, fluff: fluff * this.box.union(geo.boundingBox ?? (geo.computeBoundingBox(), geo.boundingBox)).max.y, bump: 0 })); f.bind(skeleton, new M4()); f.receiveShadow = true; f.frustumCulled = false; this.root.add(f); if (sways) { f.updateMorphTargets(); this.faces.push(f) } }
       geo.computeBoundingBox(); this.box.union(geo.boundingBox)
     }
+    if (reach) for (const g of new Map(this.root.children.filter(m => m.isSkinnedMesh).map(m => [m.geometry.attributes.skinIndex, m.geometry])).values()) elastic(g, J, index)
     this.height = this.box.max.y; this.length = Math.max(this.box.max.z - this.box.min.z, this.box.max.x - this.box.min.x)
     this.leg = J.legL ? Math.max(.05, J.legL[1] - J.footL[1]) : this.height * .4
     this.face(def.face)
@@ -106,6 +119,14 @@ export class Actor {
   // ---------------------------------------------------------------- face
 
   /** Fur grows everywhere except over the eyes and mouth. */
+  /** How far a foot has to rise when it tips forward by this many degrees, so that the toes stay on the ground. */
+  tiptoe(deg) {
+    if (!this.sole) {
+      const J = this.def.joints.footL, dots = this.sole = [], done = new Set()
+      for (const m of this.root.children) { if (!m.isSkinnedMesh || done.has(m.geometry)) continue; done.add(m.geometry); const { position: P, skinIndex: I, skinWeight: W } = m.geometry.attributes, foot = m.skeleton.bones.indexOf(this.bones.footL); for (let i = 0; i < P.count; i++) if (I.array[i * 4] === foot && W.array[i * 4] > .6 && P.getY(i) < J[1]) dots.push([P.getY(i) - J[1], P.getZ(i) - J[2]]) }
+    }
+    const low = a => this.sole.reduce((m, [y, z]) => Math.min(m, y * Math.cos(a) - z * Math.sin(a)), 9); return this.sole.length ? low(0) - low(deg * rad) : 0
+  }
   /** How long the coat may be at each point: short round the eyes and mouth, and pressed flat under straps, scarves and clothes. */
   bare(pos, f, over = []) {
     const out = new Float32Array(pos.count).fill(1), near = [], e = f.eyes, m = f.mouth, p = new V3()
@@ -288,6 +309,7 @@ export class Actor {
         const pole = (a.pole ? new V3(...a.pole) : new V3(k * .55, -.7, -.6)).applyQuaternion(rq), q0 = [B['arm' + s].quaternion.clone(), B['fore' + s].quaternion.clone()]
         set('arm' + s, 'fore' + s, 'hand' + s, target, pole, a.w); B['arm' + s].updateMatrixWorld(true)
         if (a.w > .05 && !quad) this.clear(s, S, () => { B['arm' + s].quaternion.copy(q0[0]); B['fore' + s].quaternion.copy(q0[1]); set('arm' + s, 'fore' + s, 'hand' + s, target, pole, a.w); B['arm' + s].updateMatrixWorld(true) }, target) }
+      if (B[`arm${s}2`]) { B[`arm${s}2`].position.copy(B['fore' + s].position); B[`fore${s}2`].position.copy(B['hand' + s].position) }
       const e = B['hand' + s].getWorldPosition(new V3()), f = B['fore' + s].getWorldPosition(new V3()); this.tips[s] = e.clone().add(e.clone().sub(f).normalize().multiplyScalar((this.def.palm ?? .05) * S))
     }
   }
@@ -347,7 +369,7 @@ export const ACTS = {
   point: { time: 2, f: (c, w, u, a) => { grip(c, a.hand, [-.02, 1.35, .9], w); const p = c.actor.stage.point(a.at, c.t, true); c.arm[a.hand] = p ? { world: p, w } : { local: [0, .05, .97], w }; c.rot('chest', 3 * w) } },
   reach: { time: 1.6, f: (c, w, u, a) => { grip(c, a.hand, [.05, .08, -.3], w); const p = c.actor.stage.point(a.at, c.t, true), k = a.hand === 'L' ? 1 : -1, J = c.actor.def.joints, high = p && !c.quad ? smooth(-.1, .5, (p.y - c.actor.root.position.y) / c.S / (J['arm' + a.hand]?.[1] ?? 1) - 1) : 0
     c.arm[a.hand] = p ? { world: p, w, stretch: 1.7 } : { local: [0, -.1, .92], w }; c.rot('chest', (16 - 13 * high) * w, -k * 17 * w, k * 7 * high * w); c.rot('head', 0, k * 9 * w)
-    if (high && J.legL) { c.long = .16 * high * w; c.hips.y += c.L * .16 * high * w; c.hips.z += c.L * .1 * w; for (const s of ['L', 'R']) c.foot['leg' + s] = { p: [J['foot' + s][0], J['foot' + s][1] + c.L * .13 * high, J['foot' + s][2]], a: 34 * high, w } } /* up on the toes */ if (a.both) c.arm[a.hand === 'L' ? 'R' : 'L'] = { ...c.arm[a.hand] } } },
+    if (high && J.legL) { c.long = .16 * high * w; const up = c.actor.tiptoe(34 * high * w); c.hips.y += (up - c.L * .01 * high) * w; c.hips.z += c.L * .1 * w; for (const s of ['L', 'R']) c.foot['leg' + s] = { p: [J['foot' + s][0], J['foot' + s][1] + up, J['foot' + s][2]], a: 34 * high, w } } /* up on the toes */ if (a.both) c.arm[a.hand === 'L' ? 'R' : 'L'] = { ...c.arm[a.hand] } } },
   pickup: { time: 1.8, low: .4, f: (c, w, u, a) => { // the knees fold only as far as short legs can, and the back does the rest
     const J = c.actor.def.joints, short = c.L < c.actor.height * .3, p = a.at ? c.actor.stage.point(a.at, c.t, true) : null, h = c.actor.s('h', c.t), far = c.actor.height * .2 * c.S, R = c.actor.root.position
     c.hips.y -= c.L * (short ? .5 : .42) * w; c.hips.z -= c.L * .2 * w; c.rot('hips', (short ? 24 : 28) * w); c.rot('chest', 28 * w)

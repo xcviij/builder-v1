@@ -50,7 +50,7 @@ export function pack(film, spec, fps, only) {
     if (o.isInstancedMesh) { e.inst = put(o.instanceMatrix.array.slice(0, o.count * 16)); if (o.instanceColor) e.instCol = put(f32(o.instanceColor.array.slice(0, o.count * 3))) }
     if (o.userData.fluff && !spec.quick) { const f = fur(o.geometry, o.userData.fluff, 1), M = { ...out.mats[e.mat], strand: 1 }; e.coat = 1; out.mats.push(M); out.meshes.push({ pos: put(f.pos), nor: put(f.nor), rest: put(f.rest), col: put(f.col), idx: put(f.idx), si: put(f.si), sw: put(f.sw), mat: out.mats.length - 1, name: '', part: 'fur', water: false, solid: false, rig: rigs.get(o.skeleton)?.i ?? rigs.size, follows: e }) }
     if (o.isSkinnedMesh) { let r = rigs.get(o.skeleton); if (!r) { r = { i: rigs.size, sk: o.skeleton, root: o.parent, M: new Float32Array(N * o.skeleton.bones.length * 16) }; rigs.set(o.skeleton, r) } e.rig = r.i }
-    if (o.userData.lid) e.lid = new Float32Array(N); if (o.morphTargetInfluences) e.w = new Float32Array(N * o.morphTargetInfluences.length)
+    if (o.userData.glint) e.glint = new Float32Array(N * 5); if (o.morphTargetInfluences) e.w = new Float32Array(N * o.morphTargetInfluences.length)
     out.meshes.push(e); tracks.push({ o, e, M: new Float32Array(N * 16), vis: new Uint8Array(N) })
   })
   const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true }
@@ -60,12 +60,12 @@ export function pack(film, spec, fps, only) {
     const s = film.shotAt(t0); out.cams.push([...k.matrixWorld.elements.map(x => +x.toFixed(6)), +c.fov.toFixed(4), +c.focus.toFixed(4), s?.i ?? 0, +(c.H ?? 4).toFixed(3), c.big ? 1 : 0])
     if (film.air) film.air.userData.step(t0, c); film.now = t; for (const e of film.effects) e.step(t, k)
     film.scene.updateMatrixWorld(true); visit()
-    for (const { o, e, M, vis } of tracks) { M.set(o.matrixWorld.elements, f * 16); vis[f] = shown(o) ? 1 : 0; if (e.lid) e.lid[f] = o.userData.lid(k); if (e.w) e.w.set(o.morphTargetInfluences, f * o.morphTargetInfluences.length) }
+    for (const { o, e, M, vis } of tracks) { M.set(o.matrixWorld.elements, f * 16); vis[f] = shown(o) ? 1 : 0; if (e.glint) e.glint.set(o.userData.glint(k), f * 5); if (e.w) e.w.set(o.morphTargetInfluences, f * o.morphTargetInfluences.length) }
     for (const r of rigs.values()) r.sk.bones.forEach((b, i) => r.M.set(b.matrixWorld.elements, (f * r.sk.bones.length + i) * 16))
     for (const l of lamps) { l.o.getWorldPosition(new V3()).toArray(l.pos, f * 3); l.pow[f] = shown(l.o) ? l.o.intensity : 0 }
     for (const q of clouds) q.rows[f] = shown(q.o) ? q.o.userData.cloud() : null
   })
-  for (const { e, M, vis } of tracks) { let same = true; for (let i = 16; i < M.length && same; i++) if (Math.abs(M[i] - M[i % 16]) > 1e-6) same = false; e.M = put(same ? M.slice(0, 16) : M); e.still = same; e.vis = vis.every(x => x) ? 1 : vis.some(x => x) ? put(vis) : 0; if (e.w) e.w = put(e.w); if (e.lid) e.lid = put(e.lid) }
+  for (const { e, M, vis } of tracks) { let same = true; for (let i = 16; i < M.length && same; i++) if (Math.abs(M[i] - M[i % 16]) > 1e-6) same = false; e.M = put(same ? M.slice(0, 16) : M); e.still = same; e.vis = vis.every(x => x) ? 1 : vis.some(x => x) ? put(vis) : 0; if (e.w) e.w = put(e.w); if (e.glint) e.glint = put(e.glint) }
   for (const e of out.meshes) if (e.follows) { const f = e.follows; delete e.follows; Object.assign(e, { M: f.M, still: f.still, vis: f.vis }) }
   for (const r of rigs.values()) out.rigs.push({ name: r.root.name || 'actor', bones: r.sk.bones.map(b => b.name), parents: r.sk.bones.map(b => r.sk.bones.indexOf(b.parent)), rest: put(f32(r.sk.boneInverses.flatMap(m => m.elements))), M: put(r.M) })
   for (const l of lamps) out.lamps.push({ color: l.color, reach: l.reach, pos: put(l.pos), pow: put(l.pow) })

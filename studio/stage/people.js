@@ -29,10 +29,11 @@ export function hand(W, d, size, color, o = {}) {
   const D = d.clone().normalize(), F = new V3(0, 0, 1).addScaledVector(D, -D.z).normalize(), M = new V3().crossVectors(D, F).normalize(); if (M.x > 0) M.negate()
   const at = (a, b, c) => W.clone().addScaledVector(D, a * size).addScaledVector(F, b * size).addScaledVector(M, c * size), P = [], J = {}, c = color, limb = (a, b, r0, r1, bone, blend) => P.push({ shape: 'limb', from: a.toArray(), to: b.toArray(), r0: r0 * size, r1: r1 * size, bone, color: c, blend: (blend ?? .035) * size }), n = o.fingers ?? 4, fat = o.fat ?? 1
   const off = n === 3 ? [.2, -.01, -.21] : [.225, .075, -.075, -.215], long = n === 3 ? [.42, .45, .38] : [.4, .44, .4, .32]
+  if (o.paw) P.push({ at: at(.3, 0, 0).toArray(), size: [.29, .27, .27].map(x => x * size), bone: 'handL', color: c, blend: .12 * size }) // one round mitt that the toes grow out of
   off.forEach((f, i) => limb(at(.04, f * .45, 0), at(.44 - Math.abs(f) * .16, f, -.02), .105, .092, 'handL', .09)); P.push({ at: at(.24, .02, .045).toArray(), size: [.075, .17, .19].map(x => x * size), bone: 'handL', color: c, blend: .09 * size })
   off.forEach((f, i) => {
-    const b = i ? 'fingers' : 'index', L = long[i], r = (i === n - 1 ? .058 : .068) * fat, k0 = at(.45 - Math.abs(f) * .16, f, -.01), k1 = at(.45 - Math.abs(f) * .16 + L * .5, f * 1.1, .035), k2 = at(.45 - Math.abs(f) * .16 + L, f * 1.13, .1)
-    limb(k0, k1, r * 1.05, r, b + 'L', .02); limb(k1, k1.clone().lerp(k2, .5), r, r * .95, b + '2L', .02); limb(k1.clone().lerp(k2, .5), k2, r * .95, r * .8, b + '2L', .02)
+    const b = i ? 'fingers' : 'index', L = long[i] * (o.paw ? .86 : 1), r = (o.paw ? .098 : i === n - 1 ? .058 : .068) * fat, k0 = at(.45 - Math.abs(f) * .16, f, -.01), k1 = at(.45 - Math.abs(f) * .16 + L * .5, f * 1.1, .035), k2 = at(.45 - Math.abs(f) * .16 + L, f * 1.13, .1)
+    limb(k0, k1, r * 1.05, r, b + 'L', o.paw ? .07 : .02); limb(k1, k1.clone().lerp(k2, .5), r, r * .95, b + '2L', .02); limb(k1.clone().lerp(k2, .5), k2, r * .95, r * .8, b + '2L', .02)
     if (i < 2) { J[b + 'L'] = { parent: 'handL', at: k0.toArray() }; J[b + '2L'] = { parent: b + 'L', at: k1.toArray() } }
   })
   const t0 = at(.12, .15, .06), t1 = at(.3, .33, .12), t2 = at(.5, .39, .17); limb(t0, t1, .105 * fat, .08 * fat, 'thumbL', .07); limb(t1, t2, .078 * fat, .06 * fat, 'thumbL', .02); J.thumbL = { parent: 'handL', at: t0.toArray() }

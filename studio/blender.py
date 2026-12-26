@@ -35,9 +35,9 @@ BUILDS = {
 }
 # lines of picture (0 is the film's own), light samples, blur, and pictures per second
 QUALITY = {
-    "draft": {"label": "Draft", "blurb": "Small and a little rough, to check the light", "lines": 480, "samples": 8, "blur": False, "fps": 15},
-    "good": {"label": "Good", "blurb": "720 lines, clean light", "lines": 720, "samples": 20, "blur": True, "fps": 30},
-    "best": {"label": "Best", "blurb": "Full HD with the finest light", "lines": 0, "samples": 48, "blur": True, "fps": 30},
+    "draft": {"label": "Draft", "blurb": "Small and a little rough, to check the light", "lines": 540, "samples": 6, "blur": False, "fps": 15},
+    "good": {"label": "Good", "blurb": "720 lines, clean light", "lines": 720, "samples": 10, "blur": True, "fps": 30},
+    "best": {"label": "Best", "blurb": "Full HD with the finest light", "lines": 0, "samples": 24, "blur": True, "fps": 30},
 }
 _card: list[str] = []
 _one = threading.Lock()  # one Blender at a time: it already uses the whole computer
@@ -152,7 +152,9 @@ def _start(job: dict, hear, cancelled=lambda: False, patience: float = 1800) -> 
         text = "".join(lines)
         if "shared librar" in text:
             raise RenderError("Blender needs a few system libraries. On Ubuntu, run: sudo apt install libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6 libgl1 libegl1")
-        errors = [x.strip() for x in lines if "Error" in x]
+        if proc.returncode in (-9, 137) or "out of memory" in text.lower() or "MemoryError" in text:
+            raise RenderError("This computer ran out of memory while drawing the scene. Close other programs, or choose a lower quality. Finished pictures are kept.")
+        errors = [x.strip() for x in lines if "Error" in x and "HIP" not in x]
         raise RenderError("Blender stopped: " + (errors[-1] if errors else text[-300:].strip() or f"code {proc.returncode}"))
 
 
@@ -199,7 +201,7 @@ def minutes(seconds: float, size: tuple[int, int], quality: str) -> float:
     w, h = frame_size(size, quality)
     per = known.get(quality)
     if per is None:  # seconds for a million pixels, on a plain processor or on a graphics card
-        per = (2.2 if _card and _card[0] else 20) * (how["samples"] + 6) / 26 * (4 / min(16, os.cpu_count() or 4) if not (_card and _card[0]) else 1)
+        per = 2.2 * (how["samples"] + 6) / 26 if _card and _card[0] else (5 + 3.5 * how["samples"]) * (1.7 if how["blur"] else 1) * 4 / min(16, os.cpu_count() or 4)
     return seconds * how["fps"] * per * w * h / 1e6 / 60
 
 
