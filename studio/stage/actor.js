@@ -101,6 +101,7 @@ export class Actor {
         if (wet.length) { geo.setIndex(skin); const g = new THREE.BufferGeometry(); Object.assign(g.attributes, geo.attributes); g.morphAttributes = geo.morphAttributes; g.morphTargetsRelative = true; g.setIndex(wet); const x = new THREE.SkinnedMesh(g, mat('#ffffff', 'wet', { vertexColors: true, rough: .4, rim: 0, inside: true })); x.bind(skeleton, new M4()); x.frustumCulled = false; x.castShadow = x.receiveShadow = true; x.userData.part = 'mouth'; x.updateMorphTargets(); this.root.add(x); this.faces.push(x) }
       }
       const m = new THREE.SkinnedMesh(geo, mat('#ffffff', p.mat ?? 'skin', { ...p, actor: 1, vertexColors: true, paints }))
+      if (here) this.skin = [geo, paints]
       m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = here ? 'face' : p.name ?? p.mat ?? 'skin'; this.root.add(m); if (moves) { m.updateMorphTargets(); this.faces.push(m) }
       const pile = design.mats?.[p.mat ?? 'skin'] === 'plush' ? design.pile : design.mats?.[p.mat ?? 'skin'] ? 0 : null, fluff = look.toon || look.clay || p.fluff === 0 && !pile ? 0 : pile ?? p.fluff ?? { fur: .012, wool: .003 }[p.mat] ?? 0
       const over = fluff ? def.pieces.filter(q => q !== p && q.parts && q.noFace && !['fur', 'wool', 'feather', 'hair'].includes(q.mat)).flatMap(q => q.parts.flat(9).filter(x => x && !x.op).map(x => Object.assign(prepare({ ...x, blend: Math.max(1e-4, x.blend ?? q.blend ?? .04) }), { nose: q.name === 'nose' }))) : []
@@ -138,6 +139,15 @@ export class Actor {
       if (over.length && out[i]) { const by = over.filter(q => p.x > q.lo[0] - .05 && p.x < q.hi[0] + .05 && p.y > q.lo[1] - .05 && p.y < q.hi[1] + .05 && p.z > q.lo[2] - .05 && p.z < q.hi[2] + .05); const worn = by.filter(q => !q.nose), nose = by.filter(q => q.nose); if (worn.length) out[i] *= smooth(.006, .034, sdf(worn, p.x, p.y, p.z)); if (nose.length) out[i] *= smooth(-.002, .009, sdf(nose, p.x, p.y, p.z)) } }
     return out
   }
+  /** The color of the coat just above an eye. Below it is often a white cheek, and a white lid looks like an eye that is half open. */
+  beside([X, Y, Z], [w, h]) {
+    const [geo, paints] = this.skin, P = geo.attributes.position, C = geo.attributes.color, p = new V3(), c = new Color(), one = new Color(), sum = new Color(0, 0, 0); let n = 0
+    for (let i = 0; i < P.count; i++) {
+      p.fromBufferAttribute(P, i); const x = (p.x - X) / w, y = (p.y - Y) / h, d = Math.hypot(x, y); if (d < 1.3 || d > 1.7 || y < Math.abs(x) || p.z < Z - w) continue
+      c.fromBufferAttribute(C, i); for (const q of paints) { const o = p.clone().applyMatrix4(q.m).length() - 1, k = Math.max(.001, q.c.w); c.lerp(one.setRGB(q.c.x, q.c.y, q.c.z), 1 - smooth(-k, k, o)) } sum.add(c); n++
+    }
+    return n ? sum.multiplyScalar(1 / n) : null
+  }
   project(x, y, f, eps) {
     const p = f.at.clone().addScaledVector(f.right, x).addScaledVector(f.up, y).addScaledVector(f.dir, f.reach)
     for (let i = 0; i < 16; i++) { const d = sdf(this.headParts, p.x, p.y, p.z); if (d < eps) break; p.addScaledVector(f.dir, -Math.min(d, f.reach) * .92); if (p.clone().sub(f.at).dot(f.dir) < -f.reach * 2) break }
@@ -149,7 +159,8 @@ export class Actor {
     if (e) {
       const at = [].concat(Array.isArray(e.at[0]) ? e.at : [e.at, [-e.at[0], e.at[1], e.at[2]]]), size = [].concat(e.size ?? .05), s = [size[0], size[1] ?? size[0], size[2] ?? size[0]]
       const frame = { right: new V3(1, 0, 0), up: new V3(0, 1, 0), dir: new V3(0, 0, 1), reach: s[1] * 4 }
-      this.eyes = buildEyes(e, put)
+      const furry = !e.fluff || look.toon || look.clay ? 0 : design.mats?.fur === 'plush' ? .08 : design.mats?.fur ? 0 : e.fluff
+      this.eyes = buildEyes({ ...e, fluff: furry }, put, e.fluff && this.skin ? p => this.beside(p, s) : null)
       at.forEach((p, i) => {
         const side = p[0] < 0 ? -1 : 1
         if (f.brows !== false) {

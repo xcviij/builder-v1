@@ -35,15 +35,22 @@ function eyeball(e, side) {
   return g
 }
 
-/** A lid is part of a ball around the eye, turning on the line through the corners. up: 1 for the upper, -1 for the lower. */
-function lid(e, up, lashes) {
+/** A lid is part of a ball around the eye, turning on the line through the corners. up: 1 for the upper, -1 for the lower.
+ *  On a furry face it has the color of the coat beside it (tone) and short fur of its own, or a closed eye looks like a ball stuck on the face. */
+function lid(e, up, lashes, tone, wide) {
   const thick = e.lidThick ?? .035, back = 1.75, rim = 7, g = new THREE.Group()
-  g.add(mesh(grid(40, 26, (u, v) => {
+  const shell = mesh(grid(40, 26, (u, v) => {
     const x = Math.sin((u * 2 - 1) * Math.PI / 2), c = Math.sqrt(Math.max(0, 1 - x * x)), k = v * 26
     let phi, r; if (k < rim) { const t = k / rim * Math.PI; phi = -Math.sin(t) * .05; r = LID + thick * (.5 - .5 * Math.cos(t)) - .015 } else { phi = (k - rim) / (26 - rim) * back; r = LID + thick - .015 }
     if (up < 0) { phi -= .42 * c * c * (1 - phi / back); r -= .012 } // a smile lifts the lower lid in an arc, never as a straight shelf
     return [x * r, up * Math.sin(phi) * c * r, Math.cos(phi) * c * r]
-  }, (u, v, c) => c.set(e.lid ?? '#e8b48f').lerp(new Color(e.rim ?? '#2b1712'), (up > 0 ? 1 : .3) * ((e.line ?? .1) > 0 ? 1 : 0) * smooth((e.paint === false ? .33 : .36) + (e.lidLine ?? 0), .28 + (e.lidLine ?? 0), v)), up < 0), mat('#ffffff', e.lidMat ?? 'skin', { actor: 1, vertexColors: true }), 'lid'))
+  }, (u, v, c) => (tone ? c.copy(tone) : c.set(e.lid ?? '#e8b48f')).lerp(new Color(e.rim ?? '#2b1712'), (up > 0 ? 1 : .3) * ((e.line ?? .1) > 0 ? 1 : 0) * smooth((e.paint === false ? .33 : .36) + (e.lidLine ?? 0), .28 + (e.lidLine ?? 0), v)), up < 0), mat('#ffffff', e.lidMat ?? 'skin', { actor: 1, vertexColors: true, ...(e.fluff ? { fluff: e.fluff, strand: 330 * wide } : {}) }), 'lid')
+  g.add(shell)
+  if (e.fluff) {
+    const h = shell.geometry, F = new Float32Array(h.attributes.position.count).map((_, i) => { const k = i % 27 / 26; return (up > 0 ? smooth(.33, .43, k) : smooth(.36, .56, k)) * smooth(.8, .7, k) }) // none on the edge, and none on what stays inside the head
+    h.setAttribute('aFluff', new THREE.BufferAttribute(F, 1)); shell.userData.fluff = ['fur', e.fluff, .8, 1.3]
+    for (let i = 1; i <= 4; i++) { const m = new THREE.Mesh(h, mat('#ffffff', e.lidMat, { actor: 1, vertexColors: true, shell: i / 4, fluff: e.fluff, strand: 330 * wide, bump: 0 })); m.receiveShadow = true; m.frustumCulled = false; g.add(m) }
+  }
   if (lashes > 0) {
     const p = [], idx = [], n = up > 0 ? 34 : 18, q = rng(up > 0 ? 3 : 4)
     for (let i = 0; i < n; i++) {
@@ -70,13 +77,13 @@ export const sockets = e => !e || e.kind === 'dot' || e.socket === false ? [] : 
   const free = { op: 'cut', shape: 'limb', from: at(s[1] * .08, deep * .75), to: at(s[1] * .3, deep * 3.4), r0: Math.min(s[0], s[1]) * .84, r1: Math.min(s[0], s[1]) * 1.05, blend: s[0] * .22, bone: 'head' }
   return [free, { op: 'cut', at: at(0), size: [s[0] * 1.0, s[1] * 1.0, deep * 1.5], rot, blend: Math.min(...s) * (e.soft ?? .16), bone: 'head' }, ...(L > 0 && e.paint !== false ? [{ op: 'paint', at: at(s[1] * L * .95), size: [s[0] * (1 + L * .75), s[1] * (1 + L * .3), deep * 1.7], rot, color: e.rim ?? '#2b1712', soft: s[0] * .05, bone: 'head' }] : [])]
 })
-export function buildEyes(e, put) {
+export function buildEyes(e, put, tone) {
   const at = [].concat(Array.isArray(e.at[0]) ? e.at : [e.at, [-e.at[0], e.at[1], e.at[2]]]), size = [].concat(e.size ?? .05), s = [size[0], size[1] ?? size[0], size[2] ?? size[0]]
   return at.map(p => {
     const side = p[0] < 0 ? -1 : 1, turn = side * (e.turn ?? 0) * Math.PI / 180, dir = new V3(Math.sin(turn), 0, Math.cos(turn)), dot = e.kind === 'dot', deep = dot ? s[2] : Math.max(s[2], Math.min(s[0], s[1]) * .92)
     const g = new THREE.Group(), c = new V3(...p).addScaledVector(dir, dot ? s[2] * .34 : s[2] - deep); g.scale.set(s[0], s[1], deep); g.rotation.y = turn; put(g, c)
-    const ball = eyeball(e, side), top = lid(e, 1, e.lashes ?? 0), low = lid(e, -1, (e.lashes ?? 0) > .4 ? e.lashes : 0); g.add(ball, top, low); g.userData.node = 1
-    Object.assign(g.userData, { smile: e.smile ?? (e.lids ? .54 : dot ? .12 : .42), rest: dot ? 1.25 : .95, side: at.length > 1 ? side : 0, slant: e.lids ? (e.tilt ?? 0) * .1 : 0, turn, hood: e.lids ? 1 - Math.asin(e.lids[0] * .955) / 1.22 : e.hood ?? 0, ball, top, low, c, R: Math.max(s[0], s[1]), dot: e.kind === 'dot', limit: Math.max(.12, 1.02 - (e.irisSize ?? .62) * .75) }); return g
+    const ball = eyeball(e, side), coat = tone?.(p), top = lid(e, 1, e.lashes ?? 0, coat, s[0]), low = lid(e, -1, (e.lashes ?? 0) > .4 ? e.lashes : 0, coat, s[0]); g.add(ball, top, low); g.userData.node = 1
+    Object.assign(g.userData, { smile: e.smile ?? (e.lids ? .54 : dot ? .12 : .42), rest: dot ? 1.25 : .95, side: at.length > 1 ? side : 0, slant: e.lids ? (e.tilt ?? 0) * .1 : 0, turn, hood: e.lids ? 1 - Math.asin(e.lids[0] * .955) / 1.22 : e.hood ?? 0, ball, top, low, c, R: Math.max(s[0], s[1]), furry: !!e.fluff, dot: e.kind === 'dot', limit: Math.max(.12, 1.02 - (e.irisSize ?? .62) * .75) }); return g
   })
 }
 /** Points a pair of eyes and sets their lids. lift and rise are how far the lids stand open, from 1 (wide) to -1. */
@@ -98,7 +105,8 @@ export function poseEye(g, yaw, pitch, lift, rise, tilt) {
   u.ball.rotation.set(b, a, 0, 'YXZ')
   // Open lids are out of sight inside the head. A smile closes the eyes upwards, into two happy arcs.
   const arc = .42, H = u.hood, top = mix(mix(-.19, 1.22, clamp((lift + .2) / 1.2, 0, 1.15)) * (1 - H * smooth(0, .5, lift) * (1 - smooth(1, 1.2, lift))) - b * .3 * smooth(-.2, .4, lift), arc - .05, smooth(.45, 1, rise)), low = Math.min(arc, rise * 1.22 * (1 - H * 1.05 * smooth(-.3, -.8, rise)) - .46 * smooth(-.12, -.7, rise)) // first the lower lid rises, then the upper one meets it
-  for (const m of u.ball.children) if (m.userData.part === 'cornea') m.visible = top - low > .07 // or its highlight shines through the seam of a closed eye
+  for (const m of u.ball.children) if (m.userData.part === 'cornea') m.visible = top - low > .11 // or its highlight shines through the seam of a closed eye
+  if (u.furry) { const k = smooth(.5, .05, top - low), w = 1 + .075 * k; for (const l of [u.top, u.low]) l.scale.set(w, w, 1 - .03 * k) } // a closed eye covers the dark line around it
   u.gap = top - low; u.open = top; u.top.rotation.set(-top, 0, (tilt + u.slant) * u.side, 'ZXY'); u.low.rotation.set(-low + b * .1 * (1 - smooth(-.2, .6, rise)), 0, tilt * .3 * u.side, 'ZXY')
 }
 

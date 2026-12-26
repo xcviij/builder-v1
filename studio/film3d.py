@@ -440,7 +440,7 @@ class Build:
         self.scene.frame_start, self.scene.frame_end = 1, self.N
         self.scene.render.fps = round(self.d["fps"])
         self.water = []
-        self.mats = {}
+        self.mats, self.holders = {}, {}
         self.lively = bpy.data.collections.new("people and moving things")
         global FOG
         s = self.d["sky"]
@@ -499,6 +499,13 @@ class Build:
         o.hide_render = True
         return o
 
+    def holder(self, i):
+        """Something stretched that parts turn inside of. Only a parent can skew a part; its own place, turn and size cannot."""
+        if i not in self.holders:
+            o = self.holders[i] = self.link(f"holder {i}", None)
+            moving(o, C @ mats(self.p.get(self.d["holders"][i])) @ Ci, self.frames)
+        return self.holders[i]
+
     def mesh(self, i, e):
         if e["vis"] == 0:
             return
@@ -549,6 +556,9 @@ class Build:
                     for level in np.unique(np.round(w[hit], 2)):
                         vg.add(hit[np.round(w[hit], 2) == level].tolist(), float(max(level, .005)), "REPLACE")
             o.modifiers.new("skeleton", "ARMATURE").object = rig
+        elif e.get("holder") is not None:
+            o.parent = self.holder(e["holder"])
+            moving(o, C @ mats(g(e["L"])) @ Ci, self.frames)
         elif e["still"]:
             moving(o, M[:1], self.frames[:1])
         else:

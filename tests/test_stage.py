@@ -225,6 +225,32 @@ def test_a_packed_scene_carries_its_brightness_and_no_program(tmp_path):
 
 
 @browser
+def test_closed_lids_are_as_furry_as_the_face_and_have_its_color():
+    fox = "function build(k) { return k.character(k.animal({ species: 'fox', stands: 2, height: .9 })) }"
+    fur, lid, coat, bare = ask_stage("""const tell = () => { const L = P.eyes[0].userData.top.children[0], C = L.geometry.attributes.color, F = L.geometry.attributes.aFluff, i = 20 * 27 + 18, want = P.beside(P.def.face.eyes.at, P.def.face.eyes.size)
+      return [L.userData.fluff[1], [C.getX(i), C.getY(i), C.getZ(i)], want.toArray(), F.getX(20 * 27)] }; TELL""", 1, fox)
+    assert fur > .05 and bare == 0  # none on the edge, where the dark line shows that the eye is closed
+    assert lid == pytest.approx(coat, abs=.02) and lid[0] > lid[2] * 3  # orange, not the white of the cheek
+
+
+@browser
+def test_lids_keep_their_shape_on_the_way_to_blender(tmp_path):
+    """A lid turns inside an eye that is taller than deep. Blender loses that skew unless the lid hangs from the eye, and then the eyeball pokes through it."""
+    path = tmp_path / "scene.json"
+    fox = "function build(k) { return k.character(k.animal({ species: 'fox', stands: 2, height: .9 })) }"
+    direct = "function direct(k, s) { s.actors.Pip.place(0, 0, 0).do(0, 'blow', { hand: 'R', for: 2 }); s.shot(0, { on: ['Pip'], size: 'full' }) }"
+    render3d.render({"kind": "pack", "size": [160, 90], "spec": {"style": "animated", "world": SET, "cast": {"Pip": {"code": fox, "height": .9}}, "scene": direct, "duration": 1, "film": True}, "fps": 4, "files": [str(path)]})
+    d, raw = json.loads(path.read_text()), path.with_suffix(".bin").read_bytes()
+    get = lambda r: np.frombuffer(raw, "<f4", r[1], r[0]).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float)
+    lids, skew = [m for m in d["meshes"] if m["part"] in ("lid", "fur") and m.get("L")], lambda M: max(abs(a[:, i] @ a[:, j]) / (np.linalg.norm(a[:, i]) * np.linalg.norm(a[:, j])) for a in M[:, :3, :3] for i, j in ((0, 1), (0, 2), (1, 2)))
+    assert sum(m["part"] == "lid" for m in lids) == 4 and sum(m["part"] == "fur" for m in lids) == 4
+    for m in lids:
+        assert np.allclose(get(d["holders"][m["holder"]]) @ get(m["L"]), get(m["M"]), atol=1e-5)
+        assert skew(get(m["L"])) < 1e-4
+    assert max(skew(get(m["M"])) for m in lids) > .02  # what would have been lost
+
+
+@browser
 @pytest.mark.skipif(not (os.environ.get("STUDIO_BLENDER") and shutil.which(os.environ["STUDIO_BLENDER"])), reason="needs Blender: set STUDIO_BLENDER")
 def test_the_film_renderer_makes_a_clip_goes_on_after_a_stop_and_saves_a_blender_file(tmp_path, monkeypatch):
     monkeypatch.setitem(blender.QUALITY, "draft", {**blender.QUALITY["draft"], "lines": 90, "samples": 2, "fps": 5})
