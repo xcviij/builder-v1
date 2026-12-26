@@ -6,7 +6,7 @@
  "style": "animated",
  "design": "film",
  "care": "quick",
- "renderer": "quick",
+ "renderer": "film",
  "quality": "draft",
  "aspect": "landscape",
  "length": 45,
@@ -413,12 +413,30 @@
      "good": [],
      "by_hand": false,
      "created": 1798274978.116219
+    },
+    {
+     "id": "6b9535404284",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-6b9535404284.mp4",
+     "cost": 0.0,
+     "duration": 8.374013605442178,
+     "note": "Film renderer, draft quality",
+     "source": "4c04f37e575a",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "98a2411f860a34a7",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798276073.0029123
     }
    ],
    "chosen": {
     "voice": "6eb7b78e2cfb",
     "image": "4c04f37e575a",
-    "clip": "1f760aa550d4"
+    "clip": "6b9535404284"
    },
    "locked": false,
    "id": "den1",
@@ -535,12 +553,30 @@
      "good": [],
      "by_hand": false,
      "created": 1798275116.989943
+    },
+    {
+     "id": "6a43ac03d230",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-6a43ac03d230.mp4",
+     "cost": 0.0,
+     "duration": 7.54,
+     "note": "Film renderer, draft quality",
+     "source": "e5da498ec9b2",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "f59f411e399502a6",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798277653.0935137
     }
    ],
    "chosen": {
     "voice": "c08b9208e008",
     "image": "e5da498ec9b2",
-    "clip": "5cc649e79e4c"
+    "clip": "6a43ac03d230"
    },
    "locked": false,
    "id": "den2",
@@ -628,12 +664,30 @@
      "good": [],
      "by_hand": false,
      "created": 1798275264.7580361
+    },
+    {
+     "id": "091d05ee1e43",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-091d05ee1e43.mp4",
+     "cost": 0.0,
+     "duration": 6.9826757369614505,
+     "note": "Film renderer, draft quality",
+     "source": "63b6ec6bd2c8",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "58488760b476fa8e",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798279189.4459302
     }
    ],
    "chosen": {
     "voice": "f892196cb9dd",
     "image": "63b6ec6bd2c8",
-    "clip": "a535744b7407"
+    "clip": "091d05ee1e43"
    },
    "locked": false,
    "id": "quay1",
@@ -753,12 +807,30 @@
      "good": [],
      "by_hand": false,
      "created": 1798275477.046848
+    },
+    {
+     "id": "4d941ed48120",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-4d941ed48120.mp4",
+     "cost": 0.0,
+     "duration": 6.7293650793650786,
+     "note": "Film renderer, draft quality",
+     "source": "c5dc22f7d607",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "c5f262710c3af251",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798280282.5439682
     }
    ],
    "chosen": {
     "voice": "a3092108d9bd",
     "image": "c5dc22f7d607",
-    "clip": "5fc783e02d44"
+    "clip": "4d941ed48120"
    },
    "locked": false,
    "id": "quay2",
@@ -872,12 +944,30 @@
      "good": [],
      "by_hand": false,
      "created": 1798275702.5244436
+    },
+    {
+     "id": "f183be588588",
+     "kind": "clip",
+     "engine": "claude-motion",
+     "file": "clip-f183be588588.mp4",
+     "cost": 0.0,
+     "duration": 7.862018140589569,
+     "note": "Film renderer, draft quality",
+     "source": "61c6bd8fb0ca",
+     "segments": [],
+     "tweaks": {},
+     "brief": "",
+     "made_from": "65d133d61c120b91",
+     "issues": [],
+     "good": [],
+     "by_hand": false,
+     "created": 1798281615.6495936
     }
    ],
    "chosen": {
     "voice": "1f6dffb5c557",
     "image": "61c6bd8fb0ca",
-    "clip": "5b7aa5d80737"
+    "clip": "f183be588588"
    },
    "locked": false,
    "id": "quay3",
@@ -906,7 +996,7 @@
  "warnings": [],
  "limit": 0.0,
  "spent": 0.0,
- "film": "film-dc7c052c8843.mp4",
+ "film": "film-4ef6d69403a5.mp4",
  "film_seconds": 35.09,
  "outdated": false,
  "created": 1798237006.194346,

@@ -21,6 +21,9 @@ and a 27 MB depth model once.
 **Look at the example first.** *The Fox Who Kept Lost Things* is already in your list. It is a complete Animated film with
 every part open: characters, sets, scenes, music, sounds and the crew's notes. Turn the characters round, move the sliders,
 edit the code and redraw a scene. None of that needs a key or costs anything. If you delete it, it stays away.
+Blender drew this film, in *Draft* quality. Every scene also keeps the clip the Browser drew, so you can compare the two. If you
+animate a scene again, Blender does it, which means a 400 MB download the first time and a long wait. For a quick result, first
+set *Drawn by* to *Browser* in the film's **Settings**.
 
 How it was made: while this app was being built, Claude agents took every role in the crew. They wrote the characters, sets, scenes
 and music as programs, inspected the pictures without seeing the code, and repaired what the inspectors found. The app's own checks,
