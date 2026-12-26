@@ -1,6 +1,7 @@
 """Projects on disk: one folder each, with project.json next to its media."""
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 import re
@@ -192,6 +193,17 @@ def new_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+FIRST = {"2260759c48e9266b", "c364d9816934a77c"}  # the first two examples, which were added without a note of their version
+
+
+def _version(f: Path) -> str:
+    """What a project file says, as a short code. It changes with every edit, but not with the way the file is written."""
+    try:
+        return hashlib.sha256(json.dumps(json.loads(f.read_text(encoding="utf-8")), sort_keys=True).encode()).hexdigest()[:16]
+    except ValueError:
+        return ""
+
+
 class Store:
     """In-memory projects, written through to disk. `lock` guards every mutation."""
 
@@ -216,14 +228,23 @@ class Store:
             self.projects[p.id] = p
 
     def example(self) -> None:
-        """Put the example film among the projects, once. If it is deleted, it stays away."""
+        """Put the example film among the projects, once. If it is deleted, it stays away. If the studio comes with a newer
+        one, that takes its place, but only while nothing in it was changed."""
         source, mark = config.PACKAGE / "example", config.DATA / "example.txt"
-        if mark.exists() or not (source / "project.json").exists():
+        if not (source / "project.json").exists():
             return
-        pid = json.loads((source / "project.json").read_text(encoding="utf-8"))["id"]
-        if not (config.DATA / "projects" / pid).exists():
-            shutil.copytree(source, config.DATA / "projects" / pid)
-        mark.write_text("The example film was added. Delete this file to get it back at the next start.\n", encoding="utf-8")
+        new, pid = _version(source / "project.json"), json.loads((source / "project.json").read_text(encoding="utf-8"))["id"]
+        mine = config.DATA / "projects" / pid
+        now = _version(mine / "project.json") if (mine / "project.json").exists() else None
+        if mark.exists():
+            had = re.search(r"Version (\w+)", mark.read_text(encoding="utf-8"))
+            known = {had[1]} if had else FIRST
+            if now == new or now not in known:  # it is up to date, deleted or changed
+                return
+        if now is None or mark.exists():
+            shutil.copytree(source, mine, dirs_exist_ok=True, ignore=lambda folder, names: {"project.json"} & set(names))
+            shutil.copy(source / "project.json", mine)  # last, so that a copy that was cut short is made again
+        mark.write_text(f"The example film was added. Delete this file to get it back at the next start.\nVersion {new}\n", encoding="utf-8")
 
     def save(self, p: Project) -> None:
         with self.lock:

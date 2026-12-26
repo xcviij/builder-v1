@@ -318,6 +318,41 @@ def test_the_example_is_added_once_and_stays_away_when_deleted(home, monkeypatch
     assert b.get("feedfacecafe") is None
 
 
+@pytest.mark.parametrize("noted", [True, False])
+def test_a_newer_example_takes_the_place_of_an_untouched_one_only(home, monkeypatch, tmp_path, noted):  # noqa: F811
+    source, mine = tmp_path / "package" / "example", config.DATA / "projects" / "feedfacecafe"
+    source.mkdir(parents=True)
+    monkeypatch.setattr(config, "PACKAGE", source.parent)
+    p = store.Project(id="feedfacecafe", title="First", idea="x", engines=OFFLINE, demo=True)
+
+    def ship(title):
+        p.title = title
+        (source / "project.json").write_text(json.dumps(p.model_dump()))
+        (source / f"{title}.txt").write_text(title)
+
+    def start():
+        s = store.Store()
+        s.example()
+        s.load()
+        return s
+
+    ship("First")
+    start()
+    if not noted:  # as the first examples were added
+        monkeypatch.setattr(store, "FIRST", {store._version(source / "project.json")})
+        (config.DATA / "example.txt").write_text("The example film was added.")
+    ship("Second")
+    s = start()
+    assert s.get("feedfacecafe").title == "Second" and (mine / "Second.txt").exists()
+    s.get("feedfacecafe").title = "Mine"
+    s.save(s.get("feedfacecafe"))
+    ship("Third")
+    assert start().get("feedfacecafe").title == "Mine"  # work of the user is never replaced
+    shutil.rmtree(mine)
+    ship("Fourth")
+    assert start().get("feedfacecafe") is None
+
+
 def test_the_shipped_example_is_complete():
     folder = config.PACKAGE / "example"
     if not folder.exists():

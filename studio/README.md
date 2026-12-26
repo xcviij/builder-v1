@@ -26,6 +26,7 @@ How it was made: while this app was being built, Claude agents took every role i
 and music as programs, inspected the pictures without seeing the code, and repaired what the inspectors found. The app's own checks,
 drawing, voices and mixing did the rest. No AI picture or video generator was used. The agents were not called through the API, so
 the example shows no cost. A film you make yourself does go through the API, and its crew may do better or worse than this one.
+When an update brings a newer example, it replaces yours, but only if you changed nothing in it.
 
 ## Quality modes
 
