@@ -73,6 +73,14 @@ def test_a_strap_stays_whole_when_the_arm_goes_up():
 
 
 @browser
+def test_a_beard_opens_with_the_mouth():
+    old = "function build(k) { return k.character(k.person({ age: 'elder', height: 1.6, beard: { style: 'full', color: '#fff' } })) }"
+    down = ask_stage("""P.do(1, 'laugh', { for: 2 }); const tell = () => { const m = P.faces.find(m => m.userData.part === 'beard'), I = m.geometry.index.array, all = t => { P.apply(t); P.root.updateMatrixWorld(true)
+      const y = []; for (let i = 0; i < I.length; i += 90) y.push(P.bones.head.worldToLocal(m.localToWorld(m.getVertexPosition(I[i], new V()))).y); return y }, a = all(.5), b = all(2); return a.reduce((d, y, i) => Math.max(d, y - b[i]), 0) }; TELL""", 2, old)
+    assert down > .006, down  # the beard under the lip goes down with the jaw
+
+
+@browser
 def test_who_sits_at_the_start_does_not_sit_down_first():
     first, later = ask_stage("P.do(0, 'sit', { for: 9 }); const y = t => { P.apply(t); return P.bones.hips.position.y }, tell = () => [y(0), y(1)]; TELL", 1)
     assert abs(first - later) < .02

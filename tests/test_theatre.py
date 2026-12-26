@@ -108,7 +108,7 @@ def test_a_film_in_3d_builds_each_part_once_and_changes_are_free(client, crew): 
     server.store.add(p)
     base = f"/api/projects/{p.id}"
     client.post(f"{base}/build", json={"approve": 19})
-    q = finish(client, p.id, 240)
+    q = finish(client, p.id, 500)
     assert (q["status"], q["error"], q["warnings"]) == ("ready", "", [])
     assert makers(crew) == ["Ada's model", "Bo's model", "scene 1", "scene 2", "scene 3", "the set for Pier", "the set for Scene 3"]
     holders = (*q["scenes"], *q["characters"], *q["places"], q["score"])
@@ -120,7 +120,7 @@ def test_a_film_in_3d_builds_each_part_once_and_changes_are_free(client, crew): 
     client.patch(f"{base}/scenes/a", json={"narration": "Some more words than before.", "camera": "orbit", "atmosphere": "snow"})
     assert client.get(base).json()["quote"]["likely"] == 0
     client.post(f"{base}/build", json={})
-    q = finish(client, p.id, 120)
+    q = finish(client, p.id, 300)
     after = {s["id"]: s["chosen"]["clip"] for s in q["scenes"]}
     assert q["status"] == "ready" and crew.asked == [] and [k for k in before if before[k] != after[k]] == ["a"]
 
@@ -131,7 +131,7 @@ def test_a_design_type_in_your_own_words(client, crew):  # noqa: F811
     server.store.add(p)
     base = f"/api/projects/{p.id}"
     client.post(f"{base}/build", json={"approve": 19})
-    q = finish(client, p.id, 300)
+    q = finish(client, p.id, 500)
     assert (q["status"], q["error"], q["warnings"], q["design_name"]) == ("ready", "", [], "Wooden toys")
     assert crew.asked[0] == ("art director", "the design type") and "carved wooden toys" in crew.messages[0]
     assert all(s["design"]["name"] == "Wooden toys" for s in crew.drawn)

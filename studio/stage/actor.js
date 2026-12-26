@@ -63,8 +63,8 @@ export class Actor {
     const ez = def.face.eyes, eyeZones = !ez ? [] : (Array.isArray(ez.at[0]) ? ez.at : [ez.at, [-ez.at[0], ez.at[1], ez.at[2]]]).map(q => [new V3(...q), Math.max(...[].concat(ez.size ?? .05))])
     for (const p of def.pieces) {
       if (p.groom || p.beard) { // hair made of strands
-        const c = { ...p.setup, bones: index, detail: quality.hair / (design.yarn ?? 1), solid: !!design.mats?.hair }, { geo } = p.groom ? groom(p.groom, c) : beard(p.beard, c), m = new THREE.SkinnedMesh(geo, mat('#ffffff', 'strand', { ...p, actor: 1, vertexColors: true }))
-        m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = p.name ?? 'hair'; this.root.add(m); geo.computeBoundingBox(); this.box.union(geo.boundingBox); continue
+        const c = { ...p.setup, bones: index, detail: quality.hair / (design.yarn ?? 1), solid: !!design.mats?.hair }, { geo, per } = p.groom ? groom(p.groom, c) : beard(p.beard, c), moves = p.beard && mouth && addShapes(geo, mouth, [], false, per), m = new THREE.SkinnedMesh(geo, mat('#ffffff', 'strand', { ...p, actor: 1, vertexColors: true }))
+        m.bind(skeleton, new M4()); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; m.userData.part = p.name ?? 'hair'; this.root.add(m); geo.computeBoundingBox(); this.box.union(geo.boundingBox); if (moves) { m.updateMorphTargets(); this.faces.push(m) } continue
       }
       const here = p === home && (mouth || def.face.eyes), W = mouth?.W
       const color = here && mouth || p.tint ? (q => { const f = here && mouth && mouthTint(mouth, (x, y, z) => sdf(this.headParts, x, y, z)); return (a, c) => { p.tint?.(a, c); f && f(a, c) } })() : null

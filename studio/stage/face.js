@@ -148,14 +148,15 @@ export function shift(name, a, b, d, f) {
   }
 }
 /** Adds the expression shapes to a mesh that lies near the mouth. */
-export function addShapes(geo, f, eyes = [], above = false) {
+export function addShapes(geo, f, eyes = [], above = false, hair = 0) { // hair: points per strand. A whole strand of a beard moves with the skin at its root
   const P = geo.attributes.position, p = new V3(), v = new V3(), hit = []
-  for (let i = 0; i < P.count; i++) { const [a, b, d] = coords(f, p.fromBufferAttribute(P, i)); if (Math.abs(a) < 3 && b > -3.5 && b < 2.4 && d > -4 && d < 3) hit.push([i, a, b, d]) }
+  for (let i = 0; i < P.count; i += hair || 1) { const [a, b, d] = coords(f, p.fromBufferAttribute(P, i)); if (Math.abs(a) < 3 && b > -3.5 && b < 2.4 && d > -4 && d < 3) hit.push([i, a, b, d]) }
   if (!hit.length) return false
   geo.morphTargetsRelative = true
   geo.morphAttributes.position = SHAPES.map(name => {
     const out = new Float32Array(P.count * 3)
     for (const [i, a, b, d] of hit) { let [x, y, z] = shift(name, a, above ? Math.max(.25, b) : b, d, f); if (eyes.length && b > 0) { let k = 1; p.fromBufferAttribute(P, i); for (const [c, r] of eyes) k = Math.min(k, smooth(1.02, 1.75, p.distanceTo(c) / r)); x *= k; y *= k; z *= k } if (x || y || z) { v.set(0, 0, 0).addScaledVector(f.right, x).addScaledVector(f.up, y).addScaledVector(f.dir, z).multiplyScalar(f.W); out.set([v.x, v.y, v.z], i * 3) } }
+    if (hair) for (let i = 0; i < P.count; i++) { const q = i % hair, o = (i - q) * 3; if (q) for (let j = 0; j < 3; j++) out[i * 3 + j] = out[o + j] }
     const A = new THREE.BufferAttribute(out, 3); A.name = name; return A
   })
   return true
